@@ -10,6 +10,13 @@ import java.io.File
 object TranscriptionProtocol {
     const val MAX_RESPONSE_BYTES = 1024 * 1024
     const val MAX_AUDIO_BYTES = 25L * 1024 * 1024
+    private val LANGUAGE_CODE_PATTERN = Regex("[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?")
+
+    fun isValidOptionalLanguage(language: String): Boolean =
+        language.isEmpty() || language.matches(LANGUAGE_CODE_PATTERN)
+
+    fun isSupportedModelLanguage(model: String, language: String): Boolean =
+        model != AppSettings.ENGLISH_ONLY_MODEL || language.isEmpty() || language == "en"
 
     fun validateSettings(settings: AppSettings) {
         EndpointPolicy.validate(settings)

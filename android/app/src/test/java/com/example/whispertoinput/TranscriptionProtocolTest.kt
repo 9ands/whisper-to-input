@@ -19,7 +19,7 @@ class TranscriptionProtocolTest {
     }
 
     @Test fun optedInLocalEndpointIsKeylessAndMultipartHasBoundary() {
-        val request = request()
+        val request = request(AppSettings(model = "whisper-1", endpoint = "http://gx10:8020/v1/audio/transcriptions", language = "en", allowInsecure = true))
         assertEquals("http://gx10:8020/v1/audio/transcriptions", request.url.toString())
         assertNull(request.header("Authorization"))
         assertNull(request.header("Content-Type")) // The transport derives it from the body.
@@ -54,6 +54,19 @@ class TranscriptionProtocolTest {
         val buffer = Buffer()
         request(AppSettings(model = "whisper-1", endpoint = "http://gx10:8020/v1/audio/transcriptions", language = "", allowInsecure = true)).body!!.writeTo(buffer)
         assertFalse(buffer.readUtf8().contains("name=\"language\""))
+    }
+
+    @Test fun optionalLanguageValidationAllowsBlankAndValidCodes() {
+        listOf("", "en", "fr", "en-US", "zh-Hant").forEach {
+            assertTrue("Expected '$it' to be valid", TranscriptionProtocol.isValidOptionalLanguage(it))
+        }
+        listOf("e", "english", "123", "en_US", "fr\n", " ").forEach {
+            assertFalse("Expected '$it' to be invalid", TranscriptionProtocol.isValidOptionalLanguage(it))
+        }
+        assertTrue(TranscriptionProtocol.isSupportedModelLanguage(AppSettings.ENGLISH_ONLY_MODEL, ""))
+        assertTrue(TranscriptionProtocol.isSupportedModelLanguage(AppSettings.ENGLISH_ONLY_MODEL, "en"))
+        assertFalse(TranscriptionProtocol.isSupportedModelLanguage(AppSettings.ENGLISH_ONLY_MODEL, "fr"))
+        assertTrue(TranscriptionProtocol.isSupportedModelLanguage("whisper-1", "fr"))
     }
 
     @Test fun jsonAndTextAreParsedWithoutReturningJsonToTheKeyboard() {

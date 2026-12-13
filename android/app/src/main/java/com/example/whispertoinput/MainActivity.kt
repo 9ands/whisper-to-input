@@ -232,9 +232,9 @@ class MainActivity : AppCompatActivity() {
                 settings.fallbackModel.isBlank() || settings.fallbackModel.length > 4096 ||
                     settings.fallbackModel.any { it.isISOControl() } ->
                     R.id.input_fallback_model to R.string.invalid_model
-                !settings.fallbackLanguage.matches(Regex("[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?")) ->
+                !TranscriptionProtocol.isValidOptionalLanguage(settings.fallbackLanguage) ->
                     R.id.input_fallback_language to R.string.invalid_language
-                settings.fallbackModel == AppSettings.ENGLISH_ONLY_MODEL && settings.fallbackLanguage != "en" ->
+                !TranscriptionProtocol.isSupportedModelLanguage(settings.fallbackModel, settings.fallbackLanguage) ->
                     R.id.input_fallback_language to R.string.english_model_only
                 else -> null
             }
@@ -258,9 +258,9 @@ class MainActivity : AppCompatActivity() {
                 R.id.input_api_key to R.string.http_key_not_allowed
             settings.model.isBlank() || settings.model.length > 4096 || settings.model.any { it.isISOControl() } ->
                 R.id.input_model to R.string.invalid_model
-            !settings.language.matches(Regex("[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?")) ->
+            !TranscriptionProtocol.isValidOptionalLanguage(settings.language) ->
                 R.id.input_language to R.string.invalid_language
-            settings.model == AppSettings.ENGLISH_ONLY_MODEL && settings.language != "en" ->
+            !TranscriptionProtocol.isSupportedModelLanguage(settings.model, settings.language) ->
                 R.id.input_language to R.string.english_model_only
             settings.apiKey.length > 4096 || settings.apiKey.any { it.code !in 33..126 } ->
                 R.id.input_api_key to R.string.invalid_api_key

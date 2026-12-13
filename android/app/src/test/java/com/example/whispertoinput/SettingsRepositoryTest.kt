@@ -115,8 +115,8 @@ class SettingsRepositoryTest {
         assertEquals("", settings.fallbackModel)
         assertEquals("", settings.fallbackEndpoint)
         assertEquals("", settings.fallbackApiKey)
-        assertEquals("en", settings.fallbackLanguage)
-        assertEquals("en", settings.language)
+        assertEquals("", settings.fallbackLanguage)
+        assertEquals("", settings.language)
         assertEquals("", settings.apiKey)
         assertFalse(settings.allowInsecure)
         assertFalse(settings.autoRecord)
@@ -278,8 +278,11 @@ class SettingsRepositoryTest {
         assertEquals(settings, repository.load())
         assertNull(store.state.value[API_KEY])
         assertFalse(store.state.value.asMap().values.contains("unit-test-token"))
-        repository.save(settings.copy(apiKey = ""))
-        assertEquals("", repository.load().apiKey)
+        repository.save(settings.copy(apiKey = "", language = "", fallbackLanguage = ""))
+        val cleared = repository.load()
+        assertEquals("", cleared.apiKey)
+        assertEquals("", cleared.language)
+        assertEquals("", cleared.fallbackLanguage)
     }
 
     @Test fun tornSaveRefusesToUseNewKeyWithPreviousEndpoint() = runBlocking {

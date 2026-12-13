@@ -82,11 +82,11 @@ class SettingsRepository internal constructor(
                 AppSettings(
                     fallbackEndpoint = fallbackEndpoint,
                     fallbackModel = preferences[FALLBACK_MODEL] ?: preferences[MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL,
-                    fallbackLanguage = preferences[FALLBACK_LANGUAGE_CODE] ?: preferences[LANGUAGE_CODE] ?: "en",
+                    fallbackLanguage = preferences[FALLBACK_LANGUAGE_CODE] ?: preferences[LANGUAGE_CODE] ?: DEFAULT_LANGUAGE,
                     fallbackApiKey = fallbackCredentials?.read().orEmpty(),
                     endpoint = endpoint,
                     model = preferences[MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL,
-                    language = preferences[LANGUAGE_CODE] ?: "en",
+                    language = preferences[LANGUAGE_CODE] ?: DEFAULT_LANGUAGE,
                     apiKey = credentials.read(),
                     autoRecord = preferences[AUTO_RECORDING_START] ?: false,
                     autoSwitch = preferences[AUTO_SWITCH_BACK] ?: false,
@@ -169,6 +169,7 @@ class SettingsRepository internal constructor(
 
         const val DEFAULT_ENDPOINT = AppSettings.DEFAULT_ENDPOINT
         const val DEFAULT_MODEL = AppSettings.DEFAULT_MODEL
+        const val DEFAULT_LANGUAGE = AppSettings.DEFAULT_LANGUAGE
         // Serializes migration/save across independently constructed UI and service repositories.
         private val mutex = Mutex()
     }

@@ -4,7 +4,7 @@ package com.example.whispertoinput
 data class AppSettings(
     val endpoint: String = DEFAULT_ENDPOINT,
     val model: String = DEFAULT_MODEL,
-    val language: String = "en",
+    val language: String = DEFAULT_LANGUAGE,
     val apiKey: String = "",
     val autoRecord: Boolean = false,
     val autoSwitch: Boolean = false,
@@ -22,6 +22,7 @@ data class AppSettings(
     companion object {
         const val DEFAULT_ENDPOINT = ""
         const val DEFAULT_MODEL = ""
+        const val DEFAULT_LANGUAGE = ""
         const val ENGLISH_ONLY_MODEL = "distil-whisper/distil-large-v3"
     }
 }

@@ -48,8 +48,8 @@
     <string name="settings_endpoint">URL</string>
     <string name="settings_endpoint_desc">Full URL, including /v1/audio/transcriptions.</string>
     <string name="settings_endpoint_hint"><![CDATA[e.g., http://<host>:<port>/asr]]></string>
-    <string name="settings_language_code">Language</string>
-    <string name="settings_language_code_desc">Language code, such as en or fr. Distil-Whisper distil-large-v3 supports English only.</string>
+    <string name="settings_language_code">Language (optional)</string>
+    <string name="settings_language_code_desc">Set language code to improve accuracy when using only one language.</string>
     <string name="settings_language_code_hint">Enter Language Code (e.g., en, zh)</string>
     <string name="settings_api_key">API key (optional)</string>
     <string name="settings_api_key_desc">Leave empty if authentication is not required. HTTPS is required when using a key.</string>
@@ -118,7 +118,7 @@
     <string name="http_not_allowed">Use HTTPS, or enable Allow unsecure HTTP.</string>
     <string name="http_key_not_allowed">Remove the API key or switch to HTTPS. Keys cannot be sent over HTTP.</string>
     <string name="invalid_model">Enter a model ID without control characters.</string>
-    <string name="invalid_language">Enter a language code such as en.</string>
+    <string name="invalid_language">Enter a language code such as en, or leave blank.</string>
     <string name="english_model_only">This Distil-Whisper model supports English only. Use en.</string>
     <string name="invalid_api_key">Use an ASCII key without spaces or control characters (maximum 4096 characters).</string>
     <string name="connection_failed">Could not connect securely. Check the server, network and TLS certificate. No audio was sent.</string>
