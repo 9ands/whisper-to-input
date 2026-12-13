@@ -150,7 +150,7 @@ class TranscriptionClient internal constructor(
                 allowsFailover = true,
             )
             else -> TranscriptionException(
-                "Could not reach the transcription server. Check the endpoint and network connection.",
+                "Could not reach the server.",
                 allowsFailover = true,
             )
         }

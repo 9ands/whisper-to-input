@@ -163,7 +163,7 @@ class ExampleInstrumentedTest {
                 // Retry must beat both unavailable and checking endpoint states.
                 for (status in listOf(EndpointStatus.Unavailable, EndpointStatus.Checking)) {
                     keyboard.setEndpointStatus(status)
-                    keyboard.showError("Could not reach the transcription server.")
+                    keyboard.showError("Could not reach the server.")
                     assertTrue(mic.isEnabled)
                     assertEquals(activity.getString(R.string.retry_dictation), mic.contentDescription)
                     assertEquals(View.VISIBLE, cancel.visibility)
@@ -175,7 +175,7 @@ class ExampleInstrumentedTest {
                     assertEquals(0, refreshes)
                     assertFalse(mic.isEnabled) // Prevent duplicate sends while uploading.
                 }
-                keyboard.showError("Could not reach the transcription server.")
+                keyboard.showError("Could not reach the server.")
                 cancel.performClick()
                 assertEquals(1, discards)
                 assertFalse(retained)
@@ -261,19 +261,19 @@ class ExampleInstrumentedTest {
                 assertEquals(activity.getString(R.string.keyboard_error), status.text.toString())
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
 
-                keyboard.showError("Could not reach the transcription server.")
+                keyboard.showError("Could not reach the server.")
+                assertEquals("Could not reach the server.", hint.text.toString())
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
 
                 retained = true
-                keyboard.showError("Could not reach the transcription server.")
-                assertTrue(hint.text.toString().startsWith("Tap retry or X"))
-                assertTrue(hint.text.toString().contains("Could not reach the transcription server."))
+                keyboard.showError("Could not reach the server.")
+                assertEquals("Tap retry or cancel · could not reach the server.", hint.text.toString())
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
 
                 keyboard.showError(
                     "The server rejected authentication. Check the API key and permissions, then save settings again.",
                 )
-                assertTrue(hint.text.toString().startsWith("Tap retry or X"))
+                assertTrue(hint.text.toString().startsWith("Tap retry or cancel · the server rejected authentication."))
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
 
                 retained = false
@@ -334,7 +334,7 @@ class ExampleInstrumentedTest {
 
                 for (endpoint in listOf(EndpointStatus.Checking, EndpointStatus.Unavailable, EndpointStatus.Ready)) {
                     keyboard.setEndpointStatus(endpoint, "Endpoint unavailable")
-                    keyboard.showError("Could not reach the transcription server.")
+                    keyboard.showError("Could not reach the server.")
                     assertSensitiveMicState(activity, view)
                     mic.performClick()
                     assertEquals(0, recordings)
@@ -512,7 +512,7 @@ class ExampleInstrumentedTest {
         capture(view, outputDir, "keyboard-listening$suffix-$themeLabel")
 
         keyboard.reset()
-        keyboard.showError("Could not reach the transcription server.")
+        keyboard.showError("Could not reach the server.")
         assertEquals(View.VISIBLE, view.findViewById<View>(R.id.btn_cancel).visibility)
         assertEquals(activity.getString(R.string.retry_dictation), view.findViewById<View>(R.id.btn_mic).contentDescription)
         assertEquals(expectedHeight, measureAndLayout())
@@ -601,7 +601,7 @@ class ExampleInstrumentedTest {
                     assertAlignment(includeShiftEnter = true)
 
                     keyboard.setShowShiftEnter(false)
-                    keyboard.showError("Could not reach the transcription server.")
+                    keyboard.showError("Could not reach the server.")
                     assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
                     if (expectStatusExceedsKey) {
                         assertTrue(

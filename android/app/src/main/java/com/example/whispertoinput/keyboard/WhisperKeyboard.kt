@@ -28,6 +28,7 @@ import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.example.whispertoinput.R
+import java.util.Locale
 import kotlin.math.log10
 
 /** View-only dictation controller; audio and retry ownership remain in the input service. */
@@ -276,7 +277,7 @@ class WhisperKeyboard {
             sensitiveInput -> context.getString(R.string.keyboard_sensitive_hint)
             recording -> context.getString(R.string.keyboard_recording_hint)
             transcribing -> transcribingHint ?: context.getString(R.string.keyboard_transcribing_hint)
-            pendingRetry -> context.getString(R.string.keyboard_retry_hint, errorMessage)
+            pendingRetry -> context.getString(R.string.keyboard_retry_hint, formatRetryDetail(errorMessage.orEmpty()))
             errorMessage != null -> errorMessage
             endpointStatus == EndpointStatus.Unavailable -> endpointDetail
                 ?: context.getString(R.string.endpoint_unavailable_hint)
@@ -349,5 +350,13 @@ class WhisperKeyboard {
         fun boundFontScale(fontScale: Float): Float =
             if (!fontScale.isFinite() || fontScale <= 0f) 1.0f
             else fontScale.coerceAtMost(MAX_FONT_SCALE)
+
+        fun formatRetryDetail(message: String): String {
+            if (message.isEmpty()) return message
+            val first = message[0]
+            val second = message.getOrNull(1)
+            if (!first.isUpperCase() || second?.isUpperCase() == true) return message
+            return first.lowercase(Locale.ROOT) + message.substring(1)
+        }
     }
 }
