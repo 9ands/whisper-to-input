@@ -76,7 +76,7 @@ class ExampleInstrumentedTest {
                 pressBack() // Listening.
                 keyboard.tryStartTranscribing("")
                 pressBack() // Uploading; the service cancels the request before switching.
-                keyboard.showError("Test transcription error")
+                keyboard.showError("Test transcription error.")
                 pressBack()
                 assertEquals(5, switchRequests)
                 keyboard.reset()
@@ -204,8 +204,8 @@ class ExampleInstrumentedTest {
                 val readyHeight = measureHeight()
                 val timeout = activity.getString(R.string.endpoint_probe_timeout)
                 keyboard.setEndpointStatus(EndpointStatus.Unavailable, timeout)
-                assertEquals("Endpoint(s) unavailable", status.text.toString())
-                assertEquals("Endpoint probe timeout", hint.text.toString())
+                assertEquals("Endpoint(s) unavailable.", status.text.toString())
+                assertEquals("Endpoint probe timeout.", hint.text.toString())
                 assertEquals(readyHeight, measureHeight())
                 keyboard.setEndpointStatus(EndpointStatus.ReadyFallback)
                 assertEquals("Ready. Using the fallback endpoint.", status.text.toString())
@@ -220,7 +220,7 @@ class ExampleInstrumentedTest {
                 assertEquals(retryingHint, hint.text.toString())
                 keyboard.reset()
                 assertEquals(activity.getString(R.string.keyboard_ready), status.text.toString())
-                keyboard.showError("Retry your recording")
+                keyboard.showError("Retry your recording.")
                 keyboard.setEndpointStatus(EndpointStatus.ReadyFallback)
                 assertEquals(activity.getString(R.string.keyboard_error), status.text.toString())
                 keyboard.reset()
