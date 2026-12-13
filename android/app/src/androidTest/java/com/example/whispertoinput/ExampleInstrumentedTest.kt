@@ -8,21 +8,28 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.security.NetworkSecurityPolicy
+import android.text.InputType
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.widget.NestedScrollView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.whispertoinput.keyboard.WhisperKeyboard
 import com.example.whispertoinput.keyboard.WhisperKeyboard.EndpointStatus
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -443,7 +450,46 @@ class ExampleInstrumentedTest {
                     assertEquals("openai/whisper-1", activity.findViewById<EditText>(R.id.field_model).text.toString())
                     assertEquals("instrumentation-only-openrouter-key", activity.findViewById<EditText>(R.id.field_api_key).text.toString())
                     assertTrue("Settings screen must protect secrets from screenshots", activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
-                    capture(activity.findViewById(android.R.id.content), activity.getExternalFilesDir(null)!!, "settings-$label")
+                    val content = activity.findViewById<View>(android.R.id.content)
+                    val outputDir = activity.getExternalFilesDir(null)!!
+                    capture(content, outputDir, "settings-$label")
+
+                    val scroll = activity.findViewById<NestedScrollView>(R.id.settings_scroll)
+                    val scrollContents = scroll.getChildAt(0) as ViewGroup
+                    val httpCard = activity.findViewById<View>(R.id.switch_allow_insecure).parent.parent as View
+                    val targetRect = Rect()
+                    httpCard.getDrawingRect(targetRect)
+                    scrollContents.offsetDescendantRectToMyCoords(httpCard, targetRect)
+                    val scrollPeekPx = TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_DIP,
+                        24f,
+                        activity.resources.displayMetrics,
+                    ).roundToInt()
+                    scroll.scrollTo(0, (targetRect.top - scrollPeekPx).coerceAtLeast(0))
+                    capture(content, outputDir, "settings-scrolled-$label")
+
+                    val originalRoot = activity.findViewById<View>(R.id.settings_root)
+                    val contentWidth = content.width
+                    val contentHeight = content.height
+                    val padLeft = originalRoot.paddingLeft
+                    val padTop = originalRoot.paddingTop
+                    val padRight = originalRoot.paddingRight
+                    val padBottom = originalRoot.paddingBottom
+                    val scaledRoot = inflaterForFontScale(activity, 2.0f).inflate(R.layout.activity_main, null, false)
+                    MainActivity.configureTopBar(scaledRoot.findViewById(R.id.settings_top_bar))
+                    scaledRoot.setPadding(padLeft, padTop, padRight, padBottom)
+                    scaledRoot.findViewById<EditText>(R.id.field_endpoint).setText("https://openrouter.ai/api/v1/audio/transcriptions")
+                    scaledRoot.findViewById<EditText>(R.id.field_model).setText("openai/whisper-1")
+                    scaledRoot.findViewById<EditText>(R.id.field_api_key).setText("instrumentation-only-openrouter-key")
+                    activity.setContentView(scaledRoot)
+                    scaledRoot.measure(
+                        View.MeasureSpec.makeMeasureSpec(contentWidth, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(contentHeight, View.MeasureSpec.EXACTLY),
+                    )
+                    scaledRoot.layout(0, 0, scaledRoot.measuredWidth, scaledRoot.measuredHeight)
+                    assertSettingsTopBarClearance(scaledRoot, fontScale = 2.0f, widthPx = contentWidth)
+                    capture(scaledRoot, outputDir, "settings-font20-$label")
+
                     val height10 = captureKeyboardStates(activity, label, suffix = "", fontScale = 1.0f)
                     val height15 = captureKeyboardStates(activity, label, suffix = "-font15", fontScale = 1.5f)
                     if (activity.resources.displayMetrics.density == 3.0f) {
@@ -702,6 +748,165 @@ class ExampleInstrumentedTest {
                 assertTrue(view15.measuredHeight > view10.measuredHeight)
             }
         }
+    }
+
+    @Test fun settingsLayoutConsistencyAndTopBarClearance() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                fun dp(value: Float): Int = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP,
+                    value,
+                    activity.resources.displayMetrics,
+                ).roundToInt()
+
+                val narrowWidthPx = dp(320f)
+                val fullWidthPx = activity.resources.displayMetrics.widthPixels
+                val fullHeightPx = activity.resources.displayMetrics.heightPixels
+
+                for (fontScale in listOf(1.0f, 1.5f, 2.0f)) {
+                    for (widthPx in listOf(fullWidthPx, narrowWidthPx)) {
+                        val scaled = inflaterForFontScale(activity, fontScale).inflate(R.layout.activity_main, null, false)
+                        MainActivity.configureTopBar(scaled.findViewById(R.id.settings_top_bar))
+                        scaled.measure(
+                            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(fullHeightPx, View.MeasureSpec.EXACTLY),
+                        )
+                        scaled.layout(0, 0, scaled.measuredWidth, scaled.measuredHeight)
+                        assertSettingsTopBarClearance(scaled, fontScale, widthPx)
+                    }
+                }
+
+                val root = activity.findViewById<View>(R.id.settings_root)
+                val divider = root.findViewById<View>(R.id.settings_bottom_divider)
+                val bottomBar = root.findViewById<View>(R.id.settings_bottom_bar)
+                val scroll = root.findViewById<NestedScrollView>(R.id.settings_scroll)
+                val btnApply = root.findViewById<MaterialButton>(R.id.btn_settings_apply)
+                assertEquals(View.VISIBLE, divider.visibility)
+                assertEquals(bottomBar.width, divider.width)
+                assertTrue("Divider must be at least 1dp", divider.height >= dp(1f))
+                assertEquals(divider.top, scroll.bottom)
+                assertEquals(bottomBar.top, divider.bottom)
+
+                val minTouchPx = dp(48f)
+                assertTrue("Apply button height ${btnApply.height} < 48dp", btnApply.height >= minTouchPx)
+                assertEquals(0, btnApply.insetTop)
+                assertEquals(0, btnApply.insetBottom)
+                val applyTopGap = btnApply.top
+                val applyBottomGap = bottomBar.height - btnApply.bottom
+                assertTrue("Bottom bar gaps must be positive ($applyTopGap, $applyBottomGap)", applyTopGap > 0 && applyBottomGap > 0)
+                assertTrue(
+                    "Bottom bar padding must be symmetric around btn_settings_apply ($applyTopGap vs $applyBottomGap)",
+                    abs(applyTopGap - applyBottomGap) <= 1,
+                )
+
+                val endpoint = root.findViewById<EditText>(R.id.field_endpoint)
+                val fallbackEndpoint = root.findViewById<EditText>(R.id.field_fallback_endpoint)
+                assertEquals(endpoint.maxLines, fallbackEndpoint.maxLines)
+                assertEquals(3, fallbackEndpoint.maxLines)
+                assertEquals(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, endpoint.inputType)
+                assertEquals(endpoint.inputType, fallbackEndpoint.inputType)
+                assertEquals(EditorInfo.IME_ACTION_NEXT, endpoint.imeOptions)
+                assertEquals(endpoint.imeOptions, fallbackEndpoint.imeOptions)
+
+                val apiKey = root.findViewById<EditText>(R.id.field_api_key)
+                val fallbackApiKey = root.findViewById<EditText>(R.id.field_fallback_api_key)
+                assertEquals(1, apiKey.maxLines)
+                assertEquals(1, fallbackApiKey.maxLines)
+                assertEquals(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, apiKey.inputType)
+                assertEquals(apiKey.inputType, fallbackApiKey.inputType)
+                assertEquals(EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING, apiKey.imeOptions)
+                assertEquals(apiKey.imeOptions, fallbackApiKey.imeOptions)
+
+                val btnPermission = root.findViewById<MaterialButton>(R.id.btn_permission)
+                val btnEnableKeyboard = root.findViewById<MaterialButton>(R.id.btn_enable_keyboard)
+                val btnChooseKeyboard = root.findViewById<MaterialButton>(R.id.btn_choose_keyboard)
+                val btnTestConnection = root.findViewById<MaterialButton>(R.id.btn_test_connection)
+                val setupCardContents = btnPermission.parent as ViewGroup
+                val setupHeading = root.findViewById<View>(R.id.setup_heading)
+                val micStatus = root.findViewById<View>(R.id.microphone_status)
+                val kbStatus = root.findViewById<View>(R.id.keyboard_status)
+
+                assertEquals(dp(16f), setupCardContents.paddingTop)
+                assertEquals(setupCardContents.paddingTop, setupCardContents.paddingBottom)
+                assertEquals(setupCardContents.paddingTop, setupHeading.top)
+                assertEquals(setupCardContents.paddingBottom, setupCardContents.height - btnChooseKeyboard.bottom)
+
+                val allButtons = listOf(btnPermission, btnEnableKeyboard, btnChooseKeyboard, btnTestConnection, btnApply)
+                for (button in allButtons) {
+                    assertTrue("Button ${button.id} height ${button.height} < 48dp", button.height >= minTouchPx)
+                    assertEquals(0, button.insetTop)
+                    assertEquals(0, button.insetBottom)
+                    assertEquals(btnApply.height, button.height)
+                    assertEquals(btnApply.cornerRadius, button.cornerRadius)
+                    assertEquals(btnApply.iconSize, button.iconSize)
+                    assertEquals(btnApply.iconGravity, button.iconGravity)
+                }
+
+                val micGap = btnPermission.top - micStatus.bottom
+                val kbGap = btnEnableKeyboard.top - kbStatus.bottom
+                val buttonGap = btnChooseKeyboard.top - btnEnableKeyboard.bottom
+                assertEquals(dp(8f), micGap)
+                assertEquals(micGap, kbGap)
+                assertEquals(micGap, buttonGap)
+
+                val switchPairs = listOf(
+                    R.id.switch_allow_insecure to R.id.http_warning,
+                    R.id.switch_auto_record to R.id.auto_record_description,
+                    R.id.switch_auto_switch to R.id.auto_switch_description,
+                    R.id.switch_trailing_space to R.id.trailing_space_description,
+                    R.id.switch_shift_enter to R.id.shift_enter_description,
+                )
+                val expectedSwitchDescGap = dp(4f)
+                for ((switchId, descId) in switchPairs) {
+                    val switchView = root.findViewById<MaterialSwitch>(switchId)
+                    val descView = root.findViewById<TextView>(descId)
+                    val gap = descView.top - switchView.bottom
+                    assertEquals("Switch description gap mismatch for ${resourcesName(switchId)}", expectedSwitchDescGap, gap)
+                }
+                assertTrue("Expected density > 0", density > 0f)
+            }
+        }
+    }
+
+    private fun resourcesName(id: Int): String = context.resources.getResourceEntryName(id)
+
+    private fun assertSettingsTopBarClearance(root: View, fontScale: Float, widthPx: Int) {
+        val topBar = root.findViewById<MaterialToolbar>(R.id.settings_top_bar)
+        val titleView = (0 until topBar.childCount)
+            .map { topBar.getChildAt(it) }
+            .filterIsInstance<TextView>()
+            .single { it.text == topBar.title }
+        val minClearancePx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            12f,
+            root.resources.displayMetrics,
+        ).roundToInt()
+        val topClearance = titleView.top
+        val bottomClearance = topBar.height - titleView.bottom
+        assertTrue(
+            "fontScale=$fontScale width=${widthPx}px topClearance=$topClearance must be >= $minClearancePx",
+            topClearance >= minClearancePx,
+        )
+        assertTrue(
+            "fontScale=$fontScale width=${widthPx}px bottomClearance=$bottomClearance must be >= $minClearancePx",
+            bottomClearance >= minClearancePx,
+        )
+        assertTrue(
+            "fontScale=$fontScale width=${widthPx}px asymmetric clearances top=$topClearance bottom=$bottomClearance",
+            abs(topClearance - bottomClearance) <= 1,
+        )
+        assertTrue(
+            "fontScale=$fontScale width=${widthPx}px titleView top=${titleView.top} bottom=${titleView.bottom} clipped inside topBar height=${topBar.height}",
+            titleView.top >= 0 && titleView.bottom <= topBar.height,
+        )
+        assertNotNull("fontScale=$fontScale width=${widthPx}px title layout null", titleView.layout)
+        val lastLine = titleView.lineCount - 1
+        assertEquals(
+            "fontScale=$fontScale width=${widthPx}px title '${titleView.text}' ellipsized on line $lastLine (lines=${titleView.lineCount})",
+            0,
+            titleView.layout.getEllipsisCount(lastLine),
+        )
     }
 
     private fun inflaterForFontScale(activity: MainActivity, fontScale: Float): LayoutInflater {

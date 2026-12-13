@@ -38,6 +38,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.snackbar.Snackbar
@@ -77,6 +78,7 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
+        configureTopBar(findViewById(R.id.settings_top_bar))
         val root = findViewById<View>(R.id.settings_root)
         root.fitsSystemWindows = false
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -101,6 +103,10 @@ class MainActivity : AppCompatActivity() {
         model = findViewById(R.id.field_model)
         language = findViewById(R.id.field_language_code)
         apiKey = findViewById(R.id.field_api_key)
+        listOf(endpoint, fallbackEndpoint).forEach { field ->
+            field.setHorizontallyScrolling(false)
+            field.maxLines = 3
+        }
         listOf(apiKey, fallbackApiKey).forEach { field ->
             field.isSaveEnabled = false
             field.isSaveFromParentEnabled = false
@@ -370,5 +376,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMessage(message: Int) {
         Snackbar.make(findViewById(R.id.settings_root), message, Snackbar.LENGTH_LONG).show()
+    }
+
+    companion object {
+        internal fun configureTopBar(toolbar: MaterialToolbar) {
+            for (index in 0 until toolbar.childCount) {
+                val child = toolbar.getChildAt(index)
+                if (child is TextView && child.text == toolbar.title) {
+                    child.isSingleLine = false
+                    child.maxLines = 2
+                }
+            }
+        }
     }
 }

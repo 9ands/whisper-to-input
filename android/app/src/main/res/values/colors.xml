@@ -10,6 +10,7 @@
     <color name="app_on_surface">#182321</color>
     <color name="app_on_surface_variant">#475955</color>
     <color name="app_outline">#718581</color>
+    <color name="app_divider">#DCE6E3</color>
     <color name="app_error">#BA1A1A</color>
     <color name="app_ripple">#26006A64</color>
     <color name="dark_gray">@color/app_on_surface_variant</color>

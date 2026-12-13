@@ -26,8 +26,12 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:minHeight="56dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
         android:background="@color/app_background"
         app:title="@string/whisper_to_input"
+        app:titleMarginTop="0dp"
+        app:titleMarginBottom="0dp"
         app:titleTextAppearance="@style/TextAppearance.Material3.TitleLarge"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
@@ -46,7 +50,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toBottomOf="@id/settings_top_bar"
-        app:layout_constraintBottom_toTopOf="@id/settings_bottom_bar">
+        app:layout_constraintBottom_toTopOf="@id/settings_bottom_divider">
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -75,6 +79,7 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btn_choose_keyboard"
                         style="@style/SetupButton"
+                        android:layout_marginTop="8dp"
                         android:text="@string/choose_keyboard"
                         app:icon="@drawable/ic_dictation_switch" />
                 </LinearLayout>
@@ -132,7 +137,7 @@
                             android:imeOptions="actionDone|flagNoPersonalizedLearning"
                             android:importantForAutofill="noExcludeDescendants"
                             android:saveEnabled="false"
-                            android:singleLine="true" />
+                            android:maxLines="1" />
                     </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -150,7 +155,7 @@
                             style="@style/SettingsField"
                             android:inputType="textUri"
                             android:imeOptions="actionNext"
-                            android:maxLines="1" />
+                            android:maxLines="3" />
                     </com.google.android.material.textfield.TextInputLayout>
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/input_fallback_model"
@@ -201,9 +206,9 @@
                         style="@style/SettingsSwitch"
                         android:text="@string/allow_insecure" />
                     <TextView
-                        style="@style/SettingsDescription"
-                        android:layout_marginTop="4dp"
-                        android:layout_marginBottom="8dp"
+                        android:id="@+id/http_warning"
+                        style="@style/SwitchDescription"
+                        android:layout_marginBottom="12dp"
                         android:textColor="@color/app_error"
                         android:text="@string/http_warning" />
                     <com.google.android.material.button.MaterialButton
@@ -214,12 +219,13 @@
                     <TextView
                         android:id="@+id/connection_result"
                         style="@style/SettingsDescription"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="12dp"
                         android:accessibilityLiveRegion="polite"
                         android:visibility="gone" />
                     <TextView
+                        android:id="@+id/test_connection_description"
                         style="@style/SettingsDescription"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="12dp"
                         android:text="@string/test_connection_description" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -231,29 +237,50 @@
                         android:id="@+id/switch_auto_record"
                         style="@style/SettingsSwitch"
                         android:text="@string/settings_auto_recording_start" />
-                    <TextView style="@style/SettingsDescription" android:text="@string/settings_auto_recording_start_desc" />
+                    <TextView
+                        android:id="@+id/auto_record_description"
+                        style="@style/SwitchDescription"
+                        android:text="@string/settings_auto_recording_start_desc" />
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switch_auto_switch"
                         style="@style/SettingsSwitch"
                         android:layout_marginTop="12dp"
                         android:text="@string/settings_auto_switch_back" />
-                    <TextView style="@style/SettingsDescription" android:text="@string/settings_auto_switch_back_desc" />
+                    <TextView
+                        android:id="@+id/auto_switch_description"
+                        style="@style/SwitchDescription"
+                        android:text="@string/settings_auto_switch_back_desc" />
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switch_trailing_space"
                         style="@style/SettingsSwitch"
                         android:layout_marginTop="12dp"
                         android:text="@string/settings_add_trailing_space" />
-                    <TextView style="@style/SettingsDescription" android:text="@string/settings_add_trailing_space_desc" />
+                    <TextView
+                        android:id="@+id/trailing_space_description"
+                        style="@style/SwitchDescription"
+                        android:text="@string/settings_add_trailing_space_desc" />
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switch_shift_enter"
                         style="@style/SettingsSwitch"
                         android:layout_marginTop="12dp"
                         android:text="@string/settings_show_shift_enter" />
-                    <TextView style="@style/SettingsDescription" android:text="@string/settings_show_shift_enter_desc" />
+                    <TextView
+                        android:id="@+id/shift_enter_description"
+                        style="@style/SwitchDescription"
+                        android:text="@string/settings_show_shift_enter_desc" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
+
+    <View
+        android:id="@+id/settings_bottom_divider"
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:background="@color/app_divider"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/settings_bottom_bar" />
 
     <LinearLayout
         android:id="@+id/settings_bottom_bar"
@@ -263,20 +290,16 @@
         android:background="@color/app_surface"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
-        android:paddingTop="4dp"
-        android:paddingBottom="8dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintBottom_toBottomOf="parent">
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_settings_apply"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="56dp"
+            style="@style/SettingsPrimaryButton"
             android:enabled="false"
             android:text="@string/settings_btn_apply"
-            android:textAllCaps="false"
-            app:cornerRadius="16dp"
             app:icon="@drawable/ic_dictation_check" />
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>
