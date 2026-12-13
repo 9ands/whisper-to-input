@@ -97,7 +97,8 @@ class ExampleInstrumentedTest {
                 val view = keyboard.setup(activity.layoutInflater, { recordings++ }, {}, {}, {}, {}, {}, {}, {}, {},
                     { false }, { shiftedEnters++ }, { refreshes++ })
                 val space = view.findViewById<View>(R.id.btn_space_bar)
-                val shift = view.findViewById<View>(R.id.btn_shift_enter)
+                val shift = view.findViewById<ImageButton>(R.id.btn_shift_enter)
+                assertNotNull(shift.drawable)
                 fun measure() {
                     view.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.AT_MOST))
@@ -488,11 +489,14 @@ class ExampleInstrumentedTest {
 
         keyboard.setShowShiftEnter(true)
         assertEquals(expectedHeight, measureAndLayout())
-        val shiftEnter = view.findViewById<View>(R.id.btn_shift_enter)
-        val enter = view.findViewById<View>(R.id.btn_enter)
+        val shiftEnter = view.findViewById<ImageButton>(R.id.btn_shift_enter)
+        val enter = view.findViewById<ImageButton>(R.id.btn_enter)
         assertEquals(View.VISIBLE, shiftEnter.visibility)
+        assertNotNull(shiftEnter.drawable)
         assertEquals(enter.width, shiftEnter.width)
         assertEquals(enter.height, shiftEnter.height)
+        assertEquals(enter.top, shiftEnter.top)
+        assertEquals(enter.bottom, shiftEnter.bottom)
         val space = view.findViewById<View>(R.id.btn_space_bar)
         assertTrue(space.left > shiftEnter.right)
         assertEquals(enter.left - space.right, space.left - shiftEnter.right)
@@ -547,8 +551,8 @@ class ExampleInstrumentedTest {
                     val hintLabel = view.findViewById<TextView>(R.id.label_hint)
                     val cancel = view.findViewById<View>(R.id.btn_cancel)
                     val backspace = view.findViewById<View>(R.id.btn_backspace)
-                    val shiftEnter = view.findViewById<View>(R.id.btn_shift_enter)
-                    val enter = view.findViewById<View>(R.id.btn_enter)
+                    val shiftEnter = view.findViewById<ImageButton>(R.id.btn_shift_enter)
+                    val enter = view.findViewById<ImageButton>(R.id.btn_enter)
 
                     fun assertAlignment(includeShiftEnter: Boolean) {
                         assertEquals(keySizePx, previousIme.width)
@@ -571,6 +575,11 @@ class ExampleInstrumentedTest {
                         assertEquals(centerX(cancel), centerX(previousIme), 0f)
                         if (includeShiftEnter) {
                             assertEquals(View.VISIBLE, shiftEnter.visibility)
+                            assertNotNull(shiftEnter.drawable)
+                            assertEquals(keySizePx, shiftEnter.width)
+                            assertEquals(keySizePx, shiftEnter.height)
+                            assertEquals(enter.top, shiftEnter.top)
+                            assertEquals(enter.bottom, shiftEnter.bottom)
                             assertEquals(centerX(shiftEnter), centerX(previousIme), 0f)
                         }
                         assertEquals(centerX(backspace), centerX(settings), 0f)

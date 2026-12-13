@@ -166,6 +166,5 @@
     <string name="settings_show_shift_enter">Show Shift+Enter key</string>
     <string name="settings_show_shift_enter_desc">Display Shift+Enter to the left of a shorter spacebar.</string>
     <string name="shift_enter_key">Shift+Enter</string>
-    <string name="shift_key_label">SHIFT</string>
     <string name="refresh_endpoints">Refresh endpoint connections.</string>
 </resources>

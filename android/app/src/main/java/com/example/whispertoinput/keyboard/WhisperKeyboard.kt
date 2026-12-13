@@ -62,7 +62,7 @@ class WhisperKeyboard {
     private var keyboardView: View? = null
     private var buttonMic: ImageButton? = null
     private var buttonEnter: ImageButton? = null
-    private var buttonShiftEnter: View? = null
+    private var buttonShiftEnter: ImageButton? = null
     private var onRefreshEndpoints: () -> Unit = {}
     private var buttonCancel: ImageButton? = null
     private var buttonSpaceBar: ImageButton? = null
