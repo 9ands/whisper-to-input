@@ -53,4 +53,36 @@ class EndpointPolicyTest {
             EndpointPolicy.validate("https://example.test/transcribe", false, " token ")
         }
     }
+
+    @Test fun resolvesVariousEndpointShapesToTranscriptionAndModelsUrls() {
+        val cases = listOf(
+            Triple("http://192.168.1.10:8020", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020/", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020///", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020/v1", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020/v1/", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020/v1/audio", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020/v1/audio/", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020/v1/audio/transcriptions/", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020/v1/models", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020/v1/models/", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://[::1]:8020", "http://[::1]:8020/v1/audio/transcriptions", "http://[::1]:8020/v1/models"),
+            Triple("https://openrouter.ai/api/v1", "https://openrouter.ai/api/v1/audio/transcriptions", "https://openrouter.ai/api/v1/models"),
+            Triple("https://openrouter.ai/api/v1/audio/transcriptions", "https://openrouter.ai/api/v1/audio/transcriptions", "https://openrouter.ai/api/v1/models"),
+            Triple("https://api.groq.com/openai/v1/", "https://api.groq.com/openai/v1/audio/transcriptions", "https://api.groq.com/openai/v1/models"),
+            Triple("https://generativelanguage.googleapis.com/v1beta/openai", "https://generativelanguage.googleapis.com/v1beta/openai/audio/transcriptions", "https://generativelanguage.googleapis.com/v1beta/openai/models"),
+            Triple("https://example.test/audio/transcriptions", "https://example.test/audio/transcriptions", "https://example.test/models"),
+            Triple("https://example.test/audio", "https://example.test/audio/transcriptions", "https://example.test/models"),
+            Triple("https://example.test/models", "https://example.test/audio/transcriptions", "https://example.test/models"),
+            Triple("https://example.test/my-audio", "https://example.test/my-audio/audio/transcriptions", "https://example.test/my-audio/models"),
+            Triple("https://example.test/not-models", "https://example.test/not-models/audio/transcriptions", "https://example.test/not-models/models"),
+            Triple("https://example.test/my%20api/v1?tenant=a%20b&tenant=c", "https://example.test/my%20api/v1/audio/transcriptions?tenant=a%20b&tenant=c", "https://example.test/my%20api/v1/models?tenant=a%20b&tenant=c"),
+        )
+        for ((input, expectedTranscription, expectedModels) in cases) {
+            val resolved = EndpointPolicy.resolve(input, allowInsecure = true)
+            assertEquals("transcription for $input", expectedTranscription, resolved.transcriptionUrl.toString())
+            assertEquals("models for $input", expectedModels, resolved.modelsUrl.toString())
+        }
+    }
 }

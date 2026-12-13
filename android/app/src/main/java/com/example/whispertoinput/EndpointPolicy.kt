@@ -4,6 +4,11 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URI
 
+data class ResolvedEndpoint(
+    val transcriptionUrl: HttpUrl,
+    val modelsUrl: HttpUrl,
+)
+
 /** Policy is applied both when saving settings and immediately before every request. */
 object EndpointPolicy {
     fun validate(settings: AppSettings): HttpUrl = validate(
@@ -41,6 +46,31 @@ object EndpointPolicy {
         }
         // Preserve an existing query verbatim through HttpUrl; never append ASR-specific parameters.
         return url
+    }
+
+    fun resolve(settings: AppSettings): ResolvedEndpoint = resolve(
+        settings.endpoint, settings.allowInsecure, settings.apiKey
+    )
+
+    fun resolve(endpoint: String, allowInsecure: Boolean, apiKey: String = ""): ResolvedEndpoint =
+        resolve(validate(endpoint, allowInsecure, apiKey))
+
+    fun resolve(url: HttpUrl): ResolvedEndpoint {
+        val trimmed = url.encodedPath.trimEnd('/')
+        val basePath = when {
+            trimmed.isEmpty() -> "/v1"
+            trimmed.endsWith("/audio/transcriptions") ->
+                trimmed.removeSuffix("/audio/transcriptions").trimEnd('/')
+            trimmed.endsWith("/audio") ->
+                trimmed.removeSuffix("/audio").trimEnd('/')
+            trimmed.endsWith("/models") ->
+                trimmed.removeSuffix("/models").trimEnd('/')
+            else -> trimmed
+        }
+        return ResolvedEndpoint(
+            transcriptionUrl = url.newBuilder().encodedPath("$basePath/audio/transcriptions").build(),
+            modelsUrl = url.newBuilder().encodedPath("$basePath/models").build(),
+        )
     }
 }
 

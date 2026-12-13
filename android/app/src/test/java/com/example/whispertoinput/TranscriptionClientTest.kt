@@ -67,6 +67,18 @@ class TranscriptionClientTest {
         assertTrue(payload.contains("\r\n\r\nen\r\n"))
     }
 
+    @Test fun transcribeResolvesBaseEndpointUrl() = runBlocking {
+        val base = server.url("/").newBuilder().host("gx10").build().toString().removeSuffix("/")
+        for (endpoint in listOf(base, "$base/v1", "$base/v1/")) {
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("{\"text\":\"ok\"}"))
+            val target = AppSettings(model = "whisper-1", endpoint = endpoint, allowInsecure = true)
+            assertEquals("ok", TranscriptionClient(httpClient()).transcribe(target, audio(), "audio/mp4"))
+            val request = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertEquals("POST", request.method)
+            assertEquals("/v1/audio/transcriptions", request.path)
+        }
+    }
+
     @Test fun timedOutInMemoryRecordingCanBeResentWithoutAFile() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("{\"text\":\"resent recording\"}"))

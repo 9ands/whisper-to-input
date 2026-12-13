@@ -45,7 +45,6 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val MICROPHONE_PERMISSION_REQUEST_CODE = 200
 
@@ -217,11 +216,9 @@ class MainActivity : AppCompatActivity() {
             findViewById<TextInputLayout>(it).error = null
         }
         if (settings.fallbackEndpoint.isNotEmpty() || settings.fallbackApiKey.isNotEmpty()) {
-            val fallback = settings.fallbackEndpoint.toHttpUrlOrNull()
             val fallbackError = try {
-                EndpointPolicy.validate(settings.fallbackEndpoint, settings.allowInsecure, settings.fallbackApiKey)
-                if (fallback == null || fallback.query != null ||
-                    !fallback.encodedPath.endsWith("/v1/audio/transcriptions")) getString(R.string.invalid_endpoint) else null
+                val fallback = EndpointPolicy.validate(settings.fallbackEndpoint, settings.allowInsecure, settings.fallbackApiKey)
+                if (fallback.query != null) getString(R.string.invalid_endpoint) else null
             } catch (e: TranscriptionException) { e.message }
             if (fallbackError != null) {
                 findViewById<TextInputLayout>(R.id.input_fallback_endpoint).error = fallbackError
@@ -245,12 +242,13 @@ class MainActivity : AppCompatActivity() {
                 return null
             }
         }
-        val url = settings.endpoint.toHttpUrlOrNull()
+        val url = try {
+            EndpointPolicy.validate(settings.endpoint, allowInsecure = true)
+        } catch (_: TranscriptionException) {
+            null
+        }
         val error = when {
-            url == null || settings.endpoint.any { it.isWhitespace() || it.isISOControl() } ||
-                '\\' in settings.endpoint || url.username.isNotEmpty() || url.password.isNotEmpty() ||
-                url.query != null || url.fragment != null ||
-                !url.encodedPath.endsWith("/v1/audio/transcriptions") ->
+            url == null || url.query != null ->
                 R.id.input_endpoint to R.string.invalid_endpoint
             url.scheme == "http" && !settings.allowInsecure ->
                 R.id.input_endpoint to R.string.http_not_allowed

@@ -166,6 +166,30 @@ class EndpointAvailabilityTest {
         assertEquals("close", request.getHeader("Connection"))
     }
 
+    @Test fun probeResolvesModelsFromVariousEndpointShapes() = runBlocking {
+        val server = server()
+        val probe = EndpointProbe(client())
+        val base = server.url("/").newBuilder().host("gx10").build().toString().removeSuffix("/")
+        val cases = listOf(
+            base to "/v1/models",
+            "$base/" to "/v1/models",
+            "$base/v1" to "/v1/models",
+            "$base/v1/" to "/v1/models",
+            "$base/prefix/v1" to "/prefix/v1/models",
+            "$base/prefix/v1/audio" to "/prefix/v1/models",
+            "$base/prefix/v1/models" to "/prefix/v1/models",
+            "$base/custom" to "/custom/models",
+        )
+        for ((endpoint, expectedPath) in cases) {
+            server.enqueue(models())
+            val target = AppSettings(model = "whisper-1", endpoint = endpoint, allowInsecure = true)
+            assertEquals("probe for $endpoint", ProbeResult.Ready, probe.check(target))
+            val request = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertEquals("GET", request.method)
+            assertEquals("models path for $endpoint", expectedPath, request.path)
+        }
+    }
+
     @Test fun probeSurvivesServerClosingIdleConnectionBetweenChecks() = runBlocking {
         val server = server()
         server.enqueue(models().setSocketPolicy(SocketPolicy.DISCONNECT_AT_END))

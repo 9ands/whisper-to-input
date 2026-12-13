@@ -46,7 +46,6 @@
         <item>@string/settings_option_nvidia_nim</item>
     </string-array>
     <string name="settings_endpoint">URL</string>
-    <string name="settings_endpoint_desc">Full URL, including /v1/audio/transcriptions.</string>
     <string name="settings_endpoint_hint"><![CDATA[e.g., http://<host>:<port>/asr]]></string>
     <string name="settings_language_code">Language (optional)</string>
     <string name="settings_language_code_desc">Set language code to improve accuracy when using only one language.</string>
@@ -107,14 +106,14 @@
     <string name="allow_insecure">Allow unsecure HTTP</string>
     <string name="http_warning">Warning: HTTP sends audio and transcriptions without encryption. This setting applies to any host for both servers. Use only on a trusted network or encrypted VPN. API keys require HTTPS and are never sent over HTTP.</string>
     <string name="test_connection">Test connection</string>
-    <string name="test_connection_description">Checks main /v1/models, then fallback if needed, using these fields without saving, recording or uploading audio. This does not verify transcription.</string>
+    <string name="test_connection_description">Checks the main models endpoint, then fallback if needed, using these fields without saving, recording or uploading audio. This does not verify transcription.</string>
     <string name="testing_connection">Checking server and model…</string>
     <string name="settings_working">Working…</string>
     <string name="settings_load_failed">Saved settings or API key could not be read. Re-enter settings to recover.</string>
     <string name="reenter_settings">Re-enter</string>
     <string name="settings_save_failed">Could not save settings. Your changes have not been saved.</string>
     <string name="settings_invalid">These settings are not allowed. Check the endpoint, language and API key.</string>
-    <string name="invalid_endpoint">Enter a full URL ending in /v1/audio/transcriptions, without credentials, query or fragment.</string>
+    <string name="invalid_endpoint">Enter a valid HTTP or HTTPS endpoint URL, without credentials, query or fragment.</string>
     <string name="http_not_allowed">Use HTTPS, or enable Allow unsecure HTTP.</string>
     <string name="http_key_not_allowed">Remove the API key or switch to HTTPS. Keys cannot be sent over HTTP.</string>
     <string name="invalid_model">Enter a model ID without control characters.</string>
@@ -145,7 +144,7 @@
     <string name="endpoint_probe_timeout">Endpoint probe timeout</string>
     <string name="endpoint_unavailable_hint">Tap refresh to check both endpoints.</string>
     <string name="settings_fallback_endpoint">Fallback URL</string>
-    <string name="settings_fallback_endpoint_desc">Used only when main is unavailable. Endpoints are checked when the keyboard opens and when the network changes, with no checks during dictation. Leave the URL empty to disable fallback.</string>
+    <string name="settings_fallback_endpoint_desc">Used only when main API is unavailable. Can be left empty.</string>
     <string name="settings_fallback_api_key">API key (optional)</string>
     <string name="keyboard_ready_hint">Tap the microphone to dictate</string>
     <string name="keyboard_recording_hint">Tap stop to transcribe</string>

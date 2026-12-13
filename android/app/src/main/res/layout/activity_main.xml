@@ -87,8 +87,7 @@
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/input_endpoint"
                         style="@style/SettingsInput"
-                        android:hint="@string/settings_endpoint"
-                        app:helperText="@string/settings_endpoint_desc">
+                        android:hint="@string/settings_endpoint">
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/field_endpoint"
                             style="@style/SettingsField"

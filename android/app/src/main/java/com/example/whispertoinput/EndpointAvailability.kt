@@ -100,11 +100,7 @@ internal class EndpointProbe(private val client: OkHttpClient = newHttpClient())
 
     suspend fun check(settings: AppSettings): ProbeResult {
         try {
-            val url = EndpointPolicy.validate(settings)
-            val path = url.encodedPath
-            if (!path.endsWith("/audio/transcriptions")) return ProbeResult.InvalidEndpoint
-            val models = url.newBuilder()
-                .encodedPath(path.removeSuffix("audio/transcriptions") + "models").build()
+            val models = EndpointPolicy.resolve(settings).modelsUrl
             val request = Request.Builder().url(models).get()
                 .header("Connection", "close")
                 .apply {

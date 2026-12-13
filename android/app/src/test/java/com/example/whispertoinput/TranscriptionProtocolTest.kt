@@ -39,15 +39,30 @@ class TranscriptionProtocolTest {
     }
 
     @Test fun httpsHasOptionalAuthorizationAndPreservesOnlyConfiguredQuery() {
-        val endpoint = "https://example.test/transcribe?tenant=a%20b&tenant=c"
+        val endpoint = "https://example.test/v1?tenant=a%20b&tenant=c"
         val request = request(AppSettings(model = "whisper-1", endpoint = endpoint, apiKey = "unit-test-token"))
         assertEquals("Bearer unit-test-token", request.header("Authorization"))
-        assertEquals(endpoint, request.url.toString())
+        assertEquals("https://example.test/v1/audio/transcriptions?tenant=a%20b&tenant=c", request.url.toString())
         assertEquals(2, request.url.querySize)
         assertNull(request.url.queryParameter("encode"))
         assertNull(request.url.queryParameter("language"))
         assertNull(request.url.queryParameter("task"))
-        assertNull(request(AppSettings(model = "whisper-1", endpoint = "https://example.test/transcribe")).header("Authorization"))
+        assertNull(request(AppSettings(model = "whisper-1", endpoint = "https://example.test/v1")).header("Authorization"))
+    }
+
+    @Test fun buildRequestResolvesShortEndpointShapes() {
+        val cases = listOf(
+            "http://192.168.1.10:8020" to "http://192.168.1.10:8020/v1/audio/transcriptions",
+            "http://192.168.1.10:8020/v1" to "http://192.168.1.10:8020/v1/audio/transcriptions",
+            "http://192.168.1.10:8020/v1/" to "http://192.168.1.10:8020/v1/audio/transcriptions",
+            "http://192.168.1.10:8020/v1/audio" to "http://192.168.1.10:8020/v1/audio/transcriptions",
+            "https://openrouter.ai/api/v1" to "https://openrouter.ai/api/v1/audio/transcriptions",
+            "https://openrouter.ai/api/v1/audio/transcriptions" to "https://openrouter.ai/api/v1/audio/transcriptions",
+        )
+        for ((endpoint, expectedUrl) in cases) {
+            val built = request(AppSettings(model = "whisper-1", endpoint = endpoint, allowInsecure = true))
+            assertEquals("resolved url for $endpoint", expectedUrl, built.url.toString())
+        }
     }
 
     @Test fun blankLanguageOmitsLanguageForAutomaticDetection() {
