@@ -25,6 +25,7 @@ import android.os.Looper
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import androidx.appcompat.widget.AppCompatImageButton
 
 private const val QUICK_BACKSPACE_DELAY = 80L
@@ -37,16 +38,22 @@ class BackspaceButton @JvmOverloads constructor(
     defStyleAttr: Int = androidx.appcompat.R.attr.imageButtonStyle,
 ) : AppCompatImageButton(context, attrs, defStyleAttr) {
     private val repeatHandler = Handler(Looper.getMainLooper())
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var backspaceCallback: () -> Unit = {}
     private var repeating = false
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private val repeatAction = object : Runnable {
         override fun run() {
-            if (!repeating || !isPressed || !isEnabled || !isShown || !hasWindowFocus()) {
+            if (!repeating || !canRepeat()) {
                 stopRepeating()
                 return
             }
             backspaceCallback()
-            repeatHandler.postDelayed(this, QUICK_BACKSPACE_DELAY)
+            if (repeating && canRepeat()) {
+                repeatHandler.postDelayed(this, QUICK_BACKSPACE_DELAY)
+            } else {
+                stopRepeating()
+            }
         }
     }
 
@@ -62,16 +69,30 @@ class BackspaceButton @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 stopRepeating()
+                activePointerId = event.getPointerId(0)
                 isPressed = true
+                drawableHotspotChanged(event.x, event.y)
                 performClick()
-                if (isPressed && isShown && isEnabled && hasWindowFocus()) {
+                if (canRepeat()) {
                     repeating = true
                     repeatHandler.postDelayed(repeatAction, DELAY_BEFORE_QUICK_BACKSPACE)
+                } else {
+                    stopRepeating()
                 }
                 return true
             }
+            MotionEvent.ACTION_POINTER_DOWN -> return true
             MotionEvent.ACTION_MOVE -> {
-                if (event.x < 0 || event.x >= width || event.y < 0 || event.y >= height) stopRepeating()
+                val index = event.findPointerIndex(activePointerId)
+                if (index < 0 || !isPointInView(event.getX(index), event.getY(index))) {
+                    stopRepeating()
+                }
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (event.getPointerId(event.actionIndex) == activePointerId) {
+                    stopRepeating()
+                }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -92,8 +113,14 @@ class BackspaceButton @JvmOverloads constructor(
 
     fun stopRepeating() {
         repeating = false
+        activePointerId = MotionEvent.INVALID_POINTER_ID
         repeatHandler.removeCallbacks(repeatAction)
         isPressed = false
+    }
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        if (!enabled) stopRepeatingSafely()
     }
 
     override fun onDetachedFromWindow() {
@@ -116,6 +143,13 @@ class BackspaceButton @JvmOverloads constructor(
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) stopRepeatingSafely()
     }
+
+    // IME windows use FLAG_NOT_FOCUSABLE, so hasWindowFocus() is always false while visible.
+    private fun canRepeat(): Boolean =
+        isPressed && isEnabled && isAttachedToWindow && windowVisibility == View.VISIBLE && isShown
+
+    private fun isPointInView(x: Float, y: Float): Boolean =
+        x >= -touchSlop && x < width + touchSlop && y >= -touchSlop && y < height + touchSlop
 
     private fun stopRepeatingSafely() {
         // Avoid touching the handler until the subclass constructor has completed.
