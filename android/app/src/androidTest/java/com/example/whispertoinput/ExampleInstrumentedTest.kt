@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.security.NetworkSecurityPolicy
+import android.util.TypedValue
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
@@ -24,6 +25,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 class ExampleInstrumentedTest {
@@ -428,6 +431,95 @@ class ExampleInstrumentedTest {
                     capture(view, activity.getExternalFilesDir(null)!!, "keyboard-retry-$label")
                     keyboard.reset()
                 }
+            }
+        }
+    }
+
+    @Test fun topBarIconsAlignWithSideKeysAndStatusGroup() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val keyboard = WhisperKeyboard()
+                val view = keyboard.setup(
+                    activity.layoutInflater,
+                    {}, {}, {}, {}, {}, {}, {}, {}, {},
+                    { true },
+                )
+                val previousIme = view.findViewById<View>(R.id.btn_previous_ime)
+                val settings = view.findViewById<View>(R.id.btn_settings)
+                val statusGroup = view.findViewById<View>(R.id.status_group)
+                val cancel = view.findViewById<View>(R.id.btn_cancel)
+                val backspace = view.findViewById<View>(R.id.btn_backspace)
+                val shiftEnter = view.findViewById<View>(R.id.btn_shift_enter)
+                val enter = view.findViewById<View>(R.id.btn_enter)
+
+                val keySizePx = TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP,
+                    56f,
+                    activity.resources.displayMetrics,
+                ).roundToInt()
+
+                fun measureAt1080() {
+                    view.measure(
+                        View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.AT_MOST),
+                    )
+                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+                }
+
+                fun centerX(v: View): Float = (v.left + v.right) / 2f
+                fun centerY(v: View): Float = (v.top + v.bottom) / 2f
+
+                fun assertAlignment(includeShiftEnter: Boolean) {
+                    assertEquals(keySizePx, previousIme.width)
+                    assertEquals(keySizePx, previousIme.height)
+                    assertEquals(keySizePx, settings.width)
+                    assertEquals(keySizePx, settings.height)
+                    assertEquals(backspace.width, previousIme.width)
+                    assertEquals(backspace.height, previousIme.height)
+                    assertEquals(enter.width, settings.width)
+                    assertEquals(enter.height, settings.height)
+                    assertEquals(backspace.paddingLeft, previousIme.paddingLeft)
+                    assertEquals(backspace.paddingRight, previousIme.paddingRight)
+                    assertEquals(backspace.paddingTop, previousIme.paddingTop)
+                    assertEquals(backspace.paddingBottom, previousIme.paddingBottom)
+                    assertEquals(enter.paddingLeft, settings.paddingLeft)
+                    assertEquals(enter.paddingRight, settings.paddingRight)
+                    assertEquals(enter.paddingTop, settings.paddingTop)
+                    assertEquals(enter.paddingBottom, settings.paddingBottom)
+
+                    assertEquals(centerX(cancel), centerX(previousIme), 0f)
+                    if (includeShiftEnter) {
+                        assertEquals(View.VISIBLE, shiftEnter.visibility)
+                        assertEquals(centerX(shiftEnter), centerX(previousIme), 0f)
+                    }
+                    assertEquals(centerX(backspace), centerX(settings), 0f)
+                    assertEquals(centerX(enter), centerX(settings), 0f)
+
+                    val statusCenterY = centerY(statusGroup)
+                    assertTrue(
+                        "btn_previous_ime vertical center ${centerY(previousIme)} != status_group vertical center $statusCenterY",
+                        abs(centerY(previousIme) - statusCenterY) <= 1f,
+                    )
+                    assertTrue(
+                        "btn_settings vertical center ${centerY(settings)} != status_group vertical center $statusCenterY",
+                        abs(centerY(settings) - statusCenterY) <= 1f,
+                    )
+                }
+
+                keyboard.setEndpointStatus(EndpointStatus.Ready)
+                keyboard.setShowShiftEnter(true)
+                measureAt1080()
+                assertEquals(keySizePx, statusGroup.height)
+                assertAlignment(includeShiftEnter = true)
+
+                keyboard.setShowShiftEnter(false)
+                keyboard.showError("Could not reach the transcription server.")
+                measureAt1080()
+                assertTrue(
+                    "Expected multi-line retry status_group (${statusGroup.height}px) to exceed button height (${previousIme.height}px)",
+                    statusGroup.height > previousIme.height,
+                )
+                assertAlignment(includeShiftEnter = false)
             }
         }
     }

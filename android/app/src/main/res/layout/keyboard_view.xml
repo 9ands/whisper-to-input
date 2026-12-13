@@ -28,24 +28,20 @@
         android:id="@+id/btn_previous_ime"
         style="@style/KeyboardKey"
         android:background="@android:color/transparent"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:padding="12dp"
         android:contentDescription="@string/btn_previous_ime_hint"
         app:srcCompat="@drawable/ic_dictation_back"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toTopOf="@id/status_group"
+        app:layout_constraintBottom_toBottomOf="@id/status_group" />
     <androidx.appcompat.widget.AppCompatImageButton
         android:id="@+id/btn_settings"
         style="@style/KeyboardKey"
         android:background="@android:color/transparent"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:padding="12dp"
         android:contentDescription="@string/open_settings"
         app:srcCompat="@drawable/ic_dictation_settings"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toTopOf="@id/status_group"
+        app:layout_constraintBottom_toBottomOf="@id/status_group" />
     <LinearLayout
         android:id="@+id/status_group"
         android:layout_width="0dp"
