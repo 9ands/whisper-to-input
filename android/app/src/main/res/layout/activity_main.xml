@@ -140,11 +140,11 @@
             <com.google.android.material.card.MaterialCardView style="@style/SettingsCard">
                 <LinearLayout style="@style/CardContents">
                     <TextView android:id="@+id/fallback_server_heading" style="@style/SettingsLabel" android:text="@string/fallback_server_title" />
+                    <TextView style="@style/SettingsDescription" android:text="@string/fallback_server_description" />
                     <com.google.android.material.textfield.TextInputLayout
                         android:id="@+id/input_fallback_endpoint"
                         style="@style/SettingsInput"
-                        android:hint="@string/settings_fallback_endpoint"
-                        app:helperText="@string/settings_fallback_endpoint_desc">
+                        android:hint="@string/settings_fallback_endpoint">
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/field_fallback_endpoint"
                             style="@style/SettingsField"

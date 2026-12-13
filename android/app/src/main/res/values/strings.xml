@@ -100,8 +100,9 @@
     <string name="enable_keyboard">Enable keyboard</string>
     <string name="choose_keyboard">Choose keyboard</string>
     <string name="fallback_server_title">Fallback transcription server</string>
+    <string name="fallback_server_description">Used only when main API is unavailable. Can be left unconfigured.</string>
     <string name="server_title">Main transcription server</string>
-    <string name="server_description">Enter your OpenAI-compatible transcription endpoint to configure dictation.</string>
+    <string name="server_description">Configure your OpenAI-compatible transcription endpoint to enable dictation.</string>
     <string name="behavior_title">Dictation preferences</string>
     <string name="allow_insecure">Allow unsecure HTTP</string>
     <string name="http_warning">Warning: HTTP sends audio and transcriptions without encryption. This setting applies to any host for both servers. Use only on a trusted network or encrypted VPN. API keys require HTTPS and are never sent over HTTP.</string>
@@ -144,7 +145,6 @@
     <string name="endpoint_probe_timeout">Endpoint probe timeout</string>
     <string name="endpoint_unavailable_hint">Tap refresh to check both endpoints.</string>
     <string name="settings_fallback_endpoint">Fallback URL</string>
-    <string name="settings_fallback_endpoint_desc">Used only when main API is unavailable. Can be left empty.</string>
     <string name="settings_fallback_api_key">API key (optional)</string>
     <string name="keyboard_ready_hint">Tap the microphone to dictate</string>
     <string name="keyboard_recording_hint">Tap stop to transcribe</string>
