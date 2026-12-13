@@ -4,11 +4,16 @@ package com.example.whispertoinput
 import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.security.NetworkSecurityPolicy
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -221,6 +226,124 @@ class ExampleInstrumentedTest {
         }
     }
 
+    @Test fun sensitiveInputKeepsDisabledMicrophoneIconAcrossEndpointAndErrorStates() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                var recordings = 0
+                var cancels = 0
+                var sends = 0
+                var discards = 0
+                var refreshes = 0
+                var retained = false
+                val keyboard = WhisperKeyboard()
+                val view = keyboard.setup(
+                    activity.layoutInflater,
+                    { recordings++ },
+                    { cancels++ },
+                    { sends++ },
+                    { discards++; retained = false },
+                    {},
+                    {},
+                    {},
+                    {},
+                    {},
+                    { retained },
+                    onRefreshEndpoints = { refreshes++ },
+                )
+                val mic = view.findViewById<ImageButton>(R.id.btn_mic)
+                val statusLabel = view.findViewById<TextView>(R.id.label_status)
+                val hintLabel = view.findViewById<TextView>(R.id.label_hint)
+                val cancel = view.findViewById<View>(R.id.btn_cancel)
+                val retryMask = drawableAlphaMask(ContextCompat.getDrawable(activity, R.drawable.ic_dictation_retry)!!)
+
+                // Sanity check that non-sensitive unavailable state uses the refresh/retry drawable.
+                keyboard.setEndpointStatus(EndpointStatus.Unavailable)
+                assertArrayEquals(retryMask, drawableAlphaMask(mic.drawable))
+                assertEquals(ContextCompat.getColor(activity, R.color.endpoint_refresh_background), mic.backgroundTintList?.defaultColor)
+
+                retained = true
+                keyboard.setSensitiveInput(true)
+                for (endpoint in EndpointStatus.entries) {
+                    keyboard.setEndpointStatus(endpoint, "Endpoint unavailable")
+                    assertSensitiveMicState(activity, view)
+                    keyboard.tryStartRecording()
+                    mic.performClick()
+                    assertEquals(0, recordings)
+                    assertEquals(0, sends)
+                    assertEquals(0, discards)
+                    assertEquals(0, refreshes)
+                }
+
+                for (endpoint in listOf(EndpointStatus.Checking, EndpointStatus.Unavailable, EndpointStatus.Ready)) {
+                    keyboard.setEndpointStatus(endpoint, "Endpoint unavailable")
+                    keyboard.showError("Could not reach the transcription server.")
+                    assertSensitiveMicState(activity, view)
+                    mic.performClick()
+                    assertEquals(0, recordings)
+                    assertEquals(0, sends)
+                    assertEquals(0, refreshes)
+                }
+
+                // Leaving sensitive mode later must not leak a suppressed error from sensitive state.
+                keyboard.setSensitiveInput(false)
+                keyboard.setEndpointStatus(EndpointStatus.Ready)
+                assertTrue(mic.isEnabled)
+                assertEquals(activity.getString(R.string.keyboard_ready), statusLabel.text.toString())
+                assertEquals(activity.getString(R.string.keyboard_ready_hint), hintLabel.text.toString())
+                assertEquals(View.INVISIBLE, cancel.visibility)
+
+                // Reproduce WhisperInputService.beginSessionIfReady() transition into a password field.
+                keyboard.tryStartRecording()
+                assertEquals(1, recordings)
+                assertEquals(View.VISIBLE, cancel.visibility)
+                keyboard.setSensitiveInput(true)
+                keyboard.reset()
+                keyboard.setEndpointStatus(EndpointStatus.Checking)
+                assertEquals(1, cancels)
+                assertSensitiveMicState(activity, view)
+            }
+        }
+    }
+
+    private fun assertSensitiveMicState(activity: MainActivity, view: View) {
+        val mic = view.findViewById<ImageButton>(R.id.btn_mic)
+        val cancel = view.findViewById<View>(R.id.btn_cancel)
+        val waiting = view.findViewById<View>(R.id.pb_waiting_icon)
+        val amplitudeRing = view.findViewById<View>(R.id.mic_amplitude_ring)
+        val statusLabel = view.findViewById<TextView>(R.id.label_status)
+        val hintLabel = view.findViewById<TextView>(R.id.label_hint)
+        val micMask = drawableAlphaMask(ContextCompat.getDrawable(activity, R.drawable.ic_dictation_mic)!!)
+        val retryMask = drawableAlphaMask(ContextCompat.getDrawable(activity, R.drawable.ic_dictation_retry)!!)
+        val actualMask = drawableAlphaMask(mic.drawable)
+
+        assertFalse(mic.isEnabled)
+        assertEquals(0.38f, mic.alpha, 0.001f)
+        assertEquals(ContextCompat.getColor(activity, R.color.app_primary), mic.backgroundTintList?.defaultColor)
+        assertEquals(activity.getString(R.string.keyboard_sensitive), mic.contentDescription)
+        assertEquals(activity.getString(R.string.keyboard_sensitive), statusLabel.text.toString())
+        assertEquals(activity.getString(R.string.keyboard_sensitive_hint), hintLabel.text.toString())
+        assertEquals(View.INVISIBLE, cancel.visibility)
+        assertEquals(View.GONE, waiting.visibility)
+        assertEquals(View.INVISIBLE, amplitudeRing.visibility)
+        assertFalse(view.keepScreenOn)
+        assertArrayEquals(micMask, actualMask)
+        assertFalse("Sensitive mic icon must not render retry/refresh icon", retryMask.contentEquals(actualMask))
+    }
+
+    private fun drawableAlphaMask(drawable: Drawable): IntArray {
+        val size = 24
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val previousBounds = Rect(drawable.bounds)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        drawable.bounds = previousBounds
+        val pixels = IntArray(size * size)
+        bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+        bitmap.recycle()
+        return IntArray(pixels.size) { index -> if ((pixels[index] ushr 24) > 128) 1 else 0 }
+    }
+
     @Test fun credentialsAreEncryptedAndRoundTrip() = runBlocking {
         val repository = SettingsRepository.get(context)
         val secret = "instrumentation-only-placeholder-secret-7341"
@@ -285,10 +408,16 @@ class ExampleInstrumentedTest {
                     view.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST))
                     view.layout(0, 0, view.measuredWidth, view.measuredHeight)
                     keyboard.setSensitiveInput(true)
-                    assertFalse(view.findViewById<View>(R.id.btn_mic).isEnabled)
+                    keyboard.setEndpointStatus(EndpointStatus.Checking)
+                    assertSensitiveMicState(activity, view)
+                    view.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST))
+                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+                    capture(view, activity.getExternalFilesDir(null)!!, "keyboard-sensitive-$label")
                     keyboard.setSensitiveInput(false)
                     keyboard.setEndpointStatus(EndpointStatus.Ready)
                     keyboard.tryStartRecording()
+                    view.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST))
+                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
                     capture(view, activity.getExternalFilesDir(null)!!, "keyboard-listening-$label")
                     keyboard.reset()
                     keyboard.showError("Could not reach the transcription server.")

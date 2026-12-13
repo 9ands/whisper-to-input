@@ -108,6 +108,7 @@ class WhisperKeyboard {
         waitingIcon = view.findViewById(R.id.pb_waiting_icon)
         amplitudeRing = view.findViewById(R.id.mic_amplitude_ring)
         buttonMic?.setOnClickListener {
+            if (sensitiveInput) return@setOnClickListener
             when (keyboardStatus) {
                 KeyboardStatus.Idle -> when {
                     hasPendingRetry() -> retryTranscription()
@@ -166,6 +167,11 @@ class WhisperKeyboard {
     /** Accepts a sanitized, user-facing message, never a raw server body or exception. */
     fun showError(message: String) {
         transcribingHint = null
+        if (sensitiveInput) {
+            errorMessage = null
+            setKeyboardStatus(KeyboardStatus.Idle)
+            return
+        }
         errorMessage = message.take(180).ifBlank {
             keyboardView?.context?.getString(R.string.keyboard_error).orEmpty()
         }
@@ -253,8 +259,8 @@ class WhisperKeyboard {
     private fun render() {
         val view = keyboardView ?: return
         val context = view.context
-        val recording = keyboardStatus == KeyboardStatus.Recording
-        val transcribing = keyboardStatus == KeyboardStatus.Transcribing
+        val recording = !sensitiveInput && keyboardStatus == KeyboardStatus.Recording
+        val transcribing = !sensitiveInput && keyboardStatus == KeyboardStatus.Transcribing
         val active = recording || transcribing
         val pendingRetry = hasPendingRetry()
         val status = when {
@@ -279,8 +285,8 @@ class WhisperKeyboard {
         }
         labelStatus?.setText(status)
         labelHint?.text = hint
-        val unavailable = !active && !pendingRetry && endpointStatus == EndpointStatus.Unavailable
-        val checking = !active && !pendingRetry && endpointStatus == EndpointStatus.Checking
+        val unavailable = !sensitiveInput && !active && !pendingRetry && endpointStatus == EndpointStatus.Unavailable
+        val checking = !sensitiveInput && !active && !pendingRetry && endpointStatus == EndpointStatus.Checking
         buttonShiftEnter?.apply {
             isEnabled = !active
             alpha = if (active) 0.38f else 1f
@@ -291,6 +297,7 @@ class WhisperKeyboard {
             isEnabled = !sensitiveInput && !transcribing && !checking
             alpha = if (sensitiveInput) 0.38f else 1f
             setImageResource(when {
+                sensitiveInput -> R.drawable.ic_dictation_mic
                 recording -> R.drawable.ic_dictation_stop
                 pendingRetry || unavailable || checking -> R.drawable.ic_dictation_retry
                 else -> R.drawable.ic_dictation_mic
