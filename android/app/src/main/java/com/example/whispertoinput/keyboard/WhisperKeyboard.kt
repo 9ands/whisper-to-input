@@ -51,6 +51,7 @@ class WhisperKeyboard {
     private var endpointDetail: String? = null
     private var endpointStatus = EndpointStatus.Checking
     private var errorMessage: String? = null
+    private var transcribingHint: String? = null
     private var onStartRecording: () -> Unit = {}
     private var onCancelRecording: () -> Unit = {}
     private var onStartTranscribing: (String) -> Unit = {}
@@ -147,6 +148,7 @@ class WhisperKeyboard {
     fun reset() {
         buttonBackspace?.stopRepeating()
         errorMessage = null
+        transcribingHint = null
         setKeyboardStatus(KeyboardStatus.Idle)
     }
 
@@ -163,10 +165,17 @@ class WhisperKeyboard {
 
     /** Accepts a sanitized, user-facing message, never a raw server body or exception. */
     fun showError(message: String) {
+        transcribingHint = null
         errorMessage = message.take(180).ifBlank {
             keyboardView?.context?.getString(R.string.keyboard_error).orEmpty()
         }
         setKeyboardStatus(KeyboardStatus.Idle)
+    }
+
+    fun setTranscribingHint(hint: String?) {
+        if (transcribingHint == hint) return
+        transcribingHint = hint
+        if (keyboardStatus == KeyboardStatus.Transcribing) render()
     }
 
     fun setShowShiftEnter(show: Boolean) {
@@ -236,6 +245,7 @@ class WhisperKeyboard {
     }
 
     private fun setKeyboardStatus(status: KeyboardStatus) {
+        if (keyboardStatus != status) transcribingHint = null
         keyboardStatus = status
         render()
     }
@@ -257,7 +267,7 @@ class WhisperKeyboard {
         val hint = when {
             sensitiveInput -> context.getString(R.string.keyboard_sensitive_hint)
             recording -> context.getString(R.string.keyboard_recording_hint)
-            transcribing -> context.getString(R.string.keyboard_transcribing_hint)
+            transcribing -> transcribingHint ?: context.getString(R.string.keyboard_transcribing_hint)
             pendingRetry -> context.getString(R.string.keyboard_retry_hint, errorMessage)
             errorMessage != null -> errorMessage
             endpointStatus == EndpointStatus.Unavailable -> endpointDetail

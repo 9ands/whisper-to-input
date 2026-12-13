@@ -16,6 +16,16 @@ data class AppSettings(
     val fallbackModel: String = model,
     val fallbackLanguage: String = language
 ) {
+    internal fun fallbackSettingsOrNull(): AppSettings? =
+        takeIf { fallbackEndpoint.isNotBlank() }?.copy(
+            endpoint = fallbackEndpoint,
+            apiKey = fallbackApiKey,
+            model = fallbackModel,
+            language = fallbackLanguage,
+            fallbackEndpoint = "",
+            fallbackApiKey = "",
+        )
+
     // Never let incidental logging of the settings object disclose a credential or URL query.
     override fun toString(): String = "AppSettings(credentials and endpoint redacted)"
 

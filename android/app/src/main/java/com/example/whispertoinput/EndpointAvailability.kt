@@ -6,6 +6,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -44,6 +45,9 @@ internal data class EndpointSelection(
             else -> fallback
         }
 
+    val usingFallback: Boolean
+        get() = selected != null && selectedProbe !== primary
+
     val timedOut: Boolean
         get() = primary == ProbeResult.Timeout || fallback == ProbeResult.Timeout
 }
@@ -57,11 +61,7 @@ internal class EndpointAvailability(
 
     suspend fun inspect(settings: AppSettings, checkBoth: Boolean = false): EndpointSelection = coroutineScope {
         val primary = async { probe(settings) }
-        val fallbackSettings = settings.takeIf { it.fallbackEndpoint.isNotBlank() }?.copy(
-            endpoint = settings.fallbackEndpoint, apiKey = settings.fallbackApiKey,
-            model = settings.fallbackModel, language = settings.fallbackLanguage,
-            fallbackEndpoint = "", fallbackApiKey = ""
-        )
+        val fallbackSettings = settings.fallbackSettingsOrNull()
         val fallback = fallbackSettings?.let { async { probe(it) } }
         val primaryResult = primary.await()
         // A dead optional fallback must not delay a healthy primary on keyboard open.
@@ -85,11 +85,16 @@ internal class EndpointAvailability(
     }
 }
 
-internal class EndpointProbe(private val client: OkHttpClient = OkHttpClient.Builder()
-    .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
-    .connectTimeout(3, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS)
-    .callTimeout(5, TimeUnit.SECONDS).build()) {
+internal class EndpointProbe(private val client: OkHttpClient = newHttpClient()) {
     init { require(!client.followRedirects && !client.followSslRedirects) }
+
+    companion object {
+        fun newHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(true)
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+            .connectTimeout(3, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.SECONDS).build()
+    }
 
     suspend fun isAvailable(settings: AppSettings): Boolean = check(settings) == ProbeResult.Ready
 
@@ -100,9 +105,11 @@ internal class EndpointProbe(private val client: OkHttpClient = OkHttpClient.Bui
             if (!path.endsWith("/audio/transcriptions")) return ProbeResult.InvalidEndpoint
             val models = url.newBuilder()
                 .encodedPath(path.removeSuffix("audio/transcriptions") + "models").build()
-            val request = Request.Builder().url(models).get().apply {
-                if (settings.apiKey.isNotEmpty()) header("Authorization", "Bearer ${settings.apiKey}")
-            }.build()
+            val request = Request.Builder().url(models).get()
+                .header("Connection", "close")
+                .apply {
+                    if (settings.apiKey.isNotEmpty()) header("Authorization", "Bearer ${settings.apiKey}")
+                }.build()
             return suspendCancellableCoroutine { continuation ->
                 val call = client.newCall(request)
                 continuation.invokeOnCancellation { call.cancel() }

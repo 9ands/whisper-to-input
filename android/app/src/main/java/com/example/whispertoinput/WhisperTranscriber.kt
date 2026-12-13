@@ -38,13 +38,15 @@ class WhisperTranscriber {
     private val lifecycleLock = Any()
     private var currentTranscriptionJob: Job? = null
 
-    fun startAsync(
+    internal fun startAsync(
         settings: AppSettings,
         audio: ByteArray,
         mediaType: String,
         attachToEnd: String,
-        callback: (String?) -> Unit,
-        exceptionCallback: (String) -> Unit
+        callback: (String?, Boolean) -> Unit,
+        exceptionCallback: (String) -> Unit,
+        alternative: AppSettings? = null,
+        onAttempt: (TranscriptionAttemptState) -> Unit = {},
     ) {
         synchronized(lifecycleLock) {
             if (!supervisor.isActive) return
@@ -52,15 +54,27 @@ class WhisperTranscriber {
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 val result = try {
                     withContext(Dispatchers.IO) {
-                        val text = client.transcribe(settings, audio, mediaType)
+                        val outcome = client.transcribeWithRetry(
+                            primary = settings,
+                            alternative = alternative,
+                            audio = audio,
+                            mediaType = mediaType,
+                            onAttempt = { state ->
+                                withContext(Dispatchers.Main) {
+                                    coroutineContext.ensureActive()
+                                    onAttempt(state)
+                                }
+                            },
+                        )
                         coroutineContext.ensureActive()
                         // The service retains the bytes until insertion succeeds or the user
                         // discards/leaves the editor. HTTP success alone must not lose the audio.
-                        text + when {
+                        val formatted = outcome.text + when {
                             attachToEnd.isNotEmpty() -> attachToEnd
                             settings.trailingSpace -> " "
                             else -> ""
                         }
+                        TranscriptionOutcome(formatted, outcome.usedAlternative)
                     }
                 } catch (e: CancellationException) {
                     // Propagate cancellation: it cancels the actual OkHttp Call and emits no callbacks.
@@ -69,13 +83,13 @@ class WhisperTranscriber {
                     coroutineContext.ensureActive()
                     val message = if (e is TranscriptionException) e.message!!
                         else "Transcription failed. Check your settings and try again."
-                    callback(null)
+                    callback(null, false)
                     coroutineContext.ensureActive()
                     exceptionCallback(message)
                     return@launch
                 }
                 coroutineContext.ensureActive()
-                callback(result)
+                callback(result.text, result.usedAlternative)
             }
             currentTranscriptionJob = job
             job.invokeOnCompletion {

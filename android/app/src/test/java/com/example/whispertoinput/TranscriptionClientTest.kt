@@ -55,6 +55,7 @@ class TranscriptionClientTest {
         assertEquals("POST", request.method)
         assertEquals("/v1/audio/transcriptions?tenant=test", request.path)
         assertNull(request.getHeader("Authorization"))
+        assertEquals("close", request.getHeader("Connection"))
         val contentType = request.getHeader("Content-Type")!!
         assertTrue(contentType.startsWith("multipart/form-data; boundary="))
         val boundary = contentType.substringAfter("boundary=")
@@ -137,13 +138,142 @@ class TranscriptionClientTest {
 
     @Test fun defaultTimeoutsAndRedirectPolicyAreExplicit() {
         val client = httpClient()
-        assertEquals(15000, client.connectTimeoutMillis)
-        assertEquals(60000, client.writeTimeoutMillis)
-        assertEquals(120000, client.readTimeoutMillis)
-        assertEquals(150000, client.callTimeoutMillis)
+        assertEquals(5000, client.connectTimeoutMillis)
+        assertEquals(15000, client.writeTimeoutMillis)
+        assertEquals(30000, client.readTimeoutMillis)
+        assertEquals(35000, client.callTimeoutMillis)
         assertFalse(client.followRedirects)
         assertFalse(client.followSslRedirects)
         assertFalse(client.retryOnConnectionFailure)
+    }
+
+    @Test fun transcribeWithRetryRetriesTimeoutsUpToThreeTimesAndRecovers() = runBlocking {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("{\"text\":\"recovered\"}"))
+        val client = httpClient().newBuilder().readTimeout(100, TimeUnit.MILLISECONDS)
+            .callTimeout(500, TimeUnit.MILLISECONDS).build().also { networkClients += it }
+        val states = mutableListOf<TranscriptionAttemptState>()
+        val outcome = TranscriptionClient(client).transcribeWithRetry(
+            primary = settings(),
+            alternative = null,
+            audio = byteArrayOf(1, 2, 3, 4),
+            mediaType = "audio/mp4",
+            retryDelayMillis = 0L,
+            onAttempt = { states += it },
+        )
+        assertEquals("recovered", outcome.text)
+        assertFalse(outcome.usedAlternative)
+        assertEquals(3, server.requestCount)
+        assertEquals(
+            listOf(TranscriptionAttemptState.Retrying(2, 3), TranscriptionAttemptState.Retrying(3, 3)),
+            states,
+        )
+    }
+
+    @Test fun transcribeWithRetryFailsOverOnceAfterThreeTimeouts() = runBlocking {
+        val alternativeServer = MockWebServer().apply { start() }
+        try {
+            repeat(3) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)) }
+            alternativeServer.enqueue(
+                MockResponse().setHeader("Content-Type", "application/json").setBody("{\"text\":\"from fallback\"}")
+            )
+            val client = httpClient().newBuilder().readTimeout(100, TimeUnit.MILLISECONDS)
+                .callTimeout(500, TimeUnit.MILLISECONDS).build().also { networkClients += it }
+            val alternative = AppSettings(
+                model = "whisper-1",
+                endpoint = alternativeServer.url("/v1/audio/transcriptions").newBuilder().host("fallback").build().toString(),
+                allowInsecure = true,
+            )
+            val states = mutableListOf<TranscriptionAttemptState>()
+            val outcome = TranscriptionClient(client).transcribeWithRetry(
+                primary = settings(),
+                alternative = alternative,
+                audio = byteArrayOf(1, 2, 3, 4),
+                mediaType = "audio/mp4",
+                retryDelayMillis = 0L,
+                onAttempt = { states += it },
+            )
+            assertEquals("from fallback", outcome.text)
+            assertTrue(outcome.usedAlternative)
+            assertEquals(3, server.requestCount)
+            assertEquals(1, alternativeServer.requestCount)
+            assertEquals(
+                listOf(
+                    TranscriptionAttemptState.Retrying(2, 3),
+                    TranscriptionAttemptState.Retrying(3, 3),
+                    TranscriptionAttemptState.TryingAlternative,
+                ),
+                states,
+            )
+        } finally {
+            alternativeServer.shutdown()
+        }
+    }
+
+    @Test fun transcribeWithRetryDoesNotRetryNonRetryableErrors() = runBlocking {
+        val alternativeServer = MockWebServer().apply { start() }
+        try {
+            server.enqueue(MockResponse().setResponseCode(401))
+            alternativeServer.enqueue(
+                MockResponse().setHeader("Content-Type", "application/json").setBody("{\"text\":\"should not run\"}")
+            )
+            val alternative = AppSettings(
+                model = "whisper-1",
+                endpoint = alternativeServer.url("/v1/audio/transcriptions").newBuilder().host("fallback").build().toString(),
+                allowInsecure = true,
+            )
+            val states = mutableListOf<TranscriptionAttemptState>()
+            try {
+                TranscriptionClient(httpClient()).transcribeWithRetry(
+                    primary = settings(),
+                    alternative = alternative,
+                    audio = byteArrayOf(1, 2, 3, 4),
+                    mediaType = "audio/mp4",
+                    retryDelayMillis = 0L,
+                    onAttempt = { states += it },
+                )
+                fail("Expected authentication failure")
+            } catch (e: TranscriptionException) {
+                assertTrue(e.message!!.contains("authentication"))
+            }
+            assertEquals(1, server.requestCount)
+            assertEquals(0, alternativeServer.requestCount)
+            assertTrue(states.isEmpty())
+        } finally {
+            alternativeServer.shutdown()
+        }
+    }
+
+    @Test fun transcribeWithRetryTriesAlternativeImmediatelyOnServerError() = runBlocking {
+        val alternativeServer = MockWebServer().apply { start() }
+        try {
+            server.enqueue(MockResponse().setResponseCode(503))
+            alternativeServer.enqueue(
+                MockResponse().setHeader("Content-Type", "application/json").setBody("{\"text\":\"from fallback\"}")
+            )
+            val alternative = AppSettings(
+                model = "whisper-1",
+                endpoint = alternativeServer.url("/v1/audio/transcriptions").newBuilder().host("fallback").build().toString(),
+                allowInsecure = true,
+            )
+            val states = mutableListOf<TranscriptionAttemptState>()
+            val outcome = TranscriptionClient(httpClient()).transcribeWithRetry(
+                primary = settings(),
+                alternative = alternative,
+                audio = byteArrayOf(1, 2, 3, 4),
+                mediaType = "audio/mp4",
+                retryDelayMillis = 0L,
+                onAttempt = { states += it },
+            )
+            assertEquals("from fallback", outcome.text)
+            assertTrue(outcome.usedAlternative)
+            assertEquals(1, server.requestCount)
+            assertEquals(1, alternativeServer.requestCount)
+            assertEquals(listOf(TranscriptionAttemptState.TryingAlternative), states)
+        } finally {
+            alternativeServer.shutdown()
+        }
     }
 
     @Test fun timeoutProducesSafeError() = runBlocking {

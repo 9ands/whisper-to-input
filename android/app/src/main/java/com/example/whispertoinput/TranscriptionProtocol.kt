@@ -81,6 +81,7 @@ object TranscriptionProtocol {
             }.build()
         return Request.Builder().url(EndpointPolicy.validate(settings))
             .header("Accept", "application/json, text/plain")
+            .header("Connection", "close")
             .apply {
                 if (settings.apiKey.isNotEmpty()) header("Authorization", "Bearer ${settings.apiKey}")
             }
@@ -114,13 +115,13 @@ object TranscriptionProtocol {
         return result
     }
 
-    fun httpError(code: Int): TranscriptionException = TranscriptionException(when (code) {
-        in 300..399 -> "The endpoint redirected the request. Configure its final HTTPS URL; redirects are disabled."
-        401, 403 -> "The server rejected authentication. Check the API key and permissions."
-        404 -> "The transcription endpoint was not found. Check the full endpoint URL."
-        413 -> "The server rejected the recording size. Use a shorter recording."
-        429 -> "The server is busy or rate-limited. Try again later."
-        in 500..599 -> "The transcription server is unavailable. Try again later."
-        else -> "The server rejected the transcription request (HTTP $code). Check the model and language."
-    })
+    fun httpError(code: Int): TranscriptionException = when (code) {
+        in 300..399 -> TranscriptionException("The endpoint redirected the request. Configure its final HTTPS URL; redirects are disabled.")
+        401, 403 -> TranscriptionException("The server rejected authentication. Check the API key and permissions.")
+        404 -> TranscriptionException("The transcription endpoint was not found. Check the full endpoint URL.")
+        413 -> TranscriptionException("The server rejected the recording size. Use a shorter recording.")
+        429 -> TranscriptionException("The server is busy or rate-limited. Try again later.", allowsFailover = true)
+        in 500..599 -> TranscriptionException("The transcription server is unavailable. Try again later.", allowsFailover = true)
+        else -> TranscriptionException("The server rejected the transcription request (HTTP $code). Check the model and language.")
+    }
 }

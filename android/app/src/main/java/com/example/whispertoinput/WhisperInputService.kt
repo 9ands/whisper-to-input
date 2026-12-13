@@ -25,7 +25,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.IBinder
-import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -59,17 +58,33 @@ class WhisperInputService : InputMethodService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var recorderManager: RecorderManager? = null
     private var settingsJob: Job? = null
+    private var transcriptionJob: Job? = null
     private val availability = EndpointAvailability()
     private val repository by lazy { SettingsRepository.get(this) }
     private var networkCallbackRegistered = false
     private var networkRefreshJob: Job? = null
     private val networkRefreshHandler = Handler(Looper.getMainLooper())
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+    private lateinit var networkTracker: NetworkChangeTracker
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = refreshAfterNetworkChange()
-        override fun onLost(network: Network) = refreshAfterNetworkChange()
-        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = refreshAfterNetworkChange()
-        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = refreshAfterNetworkChange()
+        override fun onAvailable(network: Network) {
+            val handle = network.networkHandle
+            dispatchNetworkEvent { networkTracker.onAvailable(handle) }
+        }
+        override fun onLost(network: Network) {
+            val handle = network.networkHandle
+            dispatchNetworkEvent { networkTracker.onLost(handle) }
+        }
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            val handle = network.networkHandle
+            val snapshot = capabilities.toSnapshot()
+            dispatchNetworkEvent { networkTracker.onCapabilitiesChanged(handle, snapshot) }
+        }
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+            val handle = network.networkHandle
+            val snapshot = properties.toSnapshot()
+            dispatchNetworkEvent { networkTracker.onLinkPropertiesChanged(handle, snapshot) }
+        }
     }
 
     private var generation = 0L
@@ -92,8 +107,9 @@ class WhisperInputService : InputMethodService() {
     ) {
         var settings: AppSettings? = null
         var selectedSettings: AppSettings? = null
+        var usingFallback = false
         var userInteracted = false
-        var endpointProbeTimedOut = false
+        var networkChangedDuringDictation = false
         var recordingFile: File? = null
         var audio: ByteArray? = null
         var dictationActive = false
@@ -101,27 +117,41 @@ class WhisperInputService : InputMethodService() {
         var transcribing = false
     }
 
-    private fun refreshAfterNetworkChange() {
+    private fun dispatchNetworkEvent(update: () -> Boolean) {
         networkRefreshHandler.post {
-            if (destroyed) return@post
+            if (destroyed || !update()) return@post
+            val current = activeSession
+            if (current != null && current.dictationActive) {
+                current.networkChangedDuringDictation = true
+                return@post
+            }
             // Connectivity delivers availability, capabilities and routes in a burst.
             networkRefreshJob?.cancel()
             networkRefreshJob = serviceScope.launch refresh@{
                 delay(150)
                 val session = activeSession ?: return@refresh
-                if (isCurrentDictationTarget(session) && !session.endpointProbeTimedOut) startAvailabilityChecks(session)
+                if (!isCurrentDictationTarget(session)) return@refresh
+                if (session.dictationActive) {
+                    session.networkChangedDuringDictation = true
+                    return@refresh
+                }
+                checkEndpointsOnce(session)
             }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        networkTracker = NetworkChangeTracker(connectivity.activeNetwork?.networkHandle)
         connectivity.registerDefaultNetworkCallback(networkCallback)
         networkCallbackRegistered = true
         serviceScope.launch {
             repository.changes.drop(1).collect {
                 val session = activeSession
-                if (session != null && isCurrentDictationTarget(session)) startAvailabilityChecks(session)
+                if (session != null && isCurrentDictationTarget(session)) {
+                    if (session.dictationActive) session.networkChangedDuringDictation = true
+                    else checkEndpointsOnce(session)
+                }
             }
         }
         recorderManager = RecorderManager(this).apply {
@@ -147,7 +177,9 @@ class WhisperInputService : InputMethodService() {
                 session?.dictationActive = false
                 if (session != null && isCurrentTarget(session)) {
                     showError("Recording failed. Please try again.")
-                    startAvailabilityChecks(session)
+                    if (session.networkChangedDuringDictation || session.selectedSettings == null) {
+                        checkEndpointsOnce(session)
+                    }
                 }
             }
         }
@@ -233,59 +265,65 @@ class WhisperInputService : InputMethodService() {
         whisperKeyboard.reset()
         whisperKeyboard.setEndpointStatus(EndpointStatus.Checking)
         if (!allowed) return
-        startAvailabilityChecks(session)
+        checkEndpointsOnce(session)
     }
 
     private fun onRefreshEndpoints() {
         val session = activeSession ?: return
         if (!isCurrentDictationTarget(session)) return
         session.userInteracted = true
-        startAvailabilityChecks(session, checkBoth = true)
+        whisperKeyboard.setEndpointStatus(EndpointStatus.Checking)
+        checkEndpointsOnce(session, checkBoth = true)
     }
 
-    private fun startAvailabilityChecks(session: EditorSession, checkBoth: Boolean = false) {
+    private fun checkEndpointsOnce(session: EditorSession, checkBoth: Boolean = false) {
         if (session.dictationActive || !isCurrentDictationTarget(session)) return
         settingsJob?.cancel()
-        session.endpointProbeTimedOut = false
-        // Rechecks run quietly; retain the last result until availability changes.
-        // New sessions already show Checking in beginSessionIfReady().
+        session.networkChangedDuringDictation = false
         settingsJob = serviceScope.launch {
-            val schedule = EndpointPollSchedule()
-            var checkAll = checkBoth
-            while (isCurrentDictationTarget(session) && !session.dictationActive) {
-                val started = SystemClock.elapsedRealtime()
-                val settings = try {
-                    repository.load()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) { null }
-                if (!isCurrentDictationTarget(session) || session.dictationActive) return@launch
-                whisperKeyboard.setShowShiftEnter(settings?.showShiftEnter == true)
-                val result = settings?.let { availability.inspect(it, checkAll) }
-                checkAll = false
-                val selected = result?.selected
-                if (!isCurrentDictationTarget(session) || session.dictationActive) return@launch
-                session.settings = settings
-                session.selectedSettings = selected
-                session.endpointProbeTimedOut = result?.shouldPausePolling() == true
-                whisperKeyboard.setEndpointStatus(when {
-                    selected == null -> EndpointStatus.Unavailable
-                    selected.endpoint == settings.endpoint && result.selectedProbe != ProbeResult.Ready -> EndpointStatus.Unverified
-                    selected.endpoint != settings.endpoint && result.selectedProbe != ProbeResult.Ready -> EndpointStatus.UnverifiedFallback
-                    selected.endpoint != settings.endpoint -> EndpointStatus.ReadyFallback
-                    else -> EndpointStatus.Ready
-                }, result?.statusText(this@WhisperInputService) ?: getString(R.string.settings_load_failed))
-                // A late check must never restart a microphone after a manual gesture.
-                if (selected != null && settings.autoRecord == true && !session.userInteracted &&
-                    session.audio == null && !session.transcribing && recorderManager?.isRecording == false) {
-                    whisperKeyboard.tryStartRecording()
-                }
-                // Only a timeout with no usable endpoint waits for an explicit refresh.
-                if (session.endpointProbeTimedOut || session.dictationActive) return@launch
-                val interval = schedule.nextDelayMillis(selected != null)
-                delay((interval - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(1L))
+            val (settings, result) = probeEndpoints(checkBoth)
+            if (!isCurrentDictationTarget(session) || session.dictationActive) return@launch
+            applyEndpointSelection(session, settings, result)
+            // A late check must never restart a microphone after a manual gesture.
+            if (result?.selected != null && settings?.autoRecord == true && !session.userInteracted &&
+                session.audio == null && !session.transcribing && recorderManager?.isRecording == false) {
+                whisperKeyboard.tryStartRecording()
             }
         }
+    }
+
+    private suspend fun probeEndpoints(checkBoth: Boolean): Pair<AppSettings?, EndpointSelection?> {
+        val settings = try {
+            repository.load()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { null }
+        val result = settings?.let { availability.inspect(it, checkBoth) }
+        return settings to result
+    }
+
+    private fun applyEndpointSelection(
+        session: EditorSession,
+        settings: AppSettings?,
+        result: EndpointSelection?,
+    ) {
+        val selected = result?.selected
+        whisperKeyboard.setShowShiftEnter(settings?.showShiftEnter == true)
+        session.settings = settings
+        session.selectedSettings = selected
+        session.usingFallback = result?.usingFallback == true
+        whisperKeyboard.setEndpointStatus(when {
+            selected == null -> EndpointStatus.Unavailable
+            result.usingFallback && result.selectedProbe != ProbeResult.Ready -> EndpointStatus.UnverifiedFallback
+            !result.usingFallback && result.selectedProbe != ProbeResult.Ready -> EndpointStatus.Unverified
+            result.usingFallback -> EndpointStatus.ReadyFallback
+            else -> EndpointStatus.Ready
+        }, result?.statusText(this) ?: getString(R.string.settings_load_failed))
+    }
+
+    private fun alternativeEndpointFor(session: EditorSession): AppSettings? {
+        val full = session.settings ?: return null
+        return if (session.usingFallback) full else full.fallbackSettingsOrNull()
     }
 
     private fun isCurrentTarget(session: EditorSession): Boolean =
@@ -307,6 +345,10 @@ class WhisperInputService : InputMethodService() {
         activeSession = null
         settingsJob?.cancel()
         settingsJob = null
+        transcriptionJob?.cancel()
+        transcriptionJob = null
+        networkRefreshJob?.cancel()
+        networkRefreshJob = null
         whisperTranscriber.stop()
         recorderManager?.cancel()
         previous?.recordingFile?.delete()
@@ -332,6 +374,8 @@ class WhisperInputService : InputMethodService() {
             return
         }
         requestGeneration++
+        transcriptionJob?.cancel()
+        transcriptionJob = null
         whisperTranscriber.stop()
         session.transcribing = false
         recorder.cancel()
@@ -344,7 +388,9 @@ class WhisperInputService : InputMethodService() {
         if (session.recordingFile == null) {
             session.dictationActive = false
             showError("Unable to start the microphone. Please try again.")
-            startAvailabilityChecks(session)
+            if (session.networkChangedDuringDictation || session.selectedSettings == null) {
+                checkEndpointsOnce(session)
+            }
         }
     }
 
@@ -352,7 +398,9 @@ class WhisperInputService : InputMethodService() {
         activeSession?.userInteracted = true
         discardAudio()
         resetKeyboard()
-        activeSession?.let { startAvailabilityChecks(it) }
+        activeSession?.let {
+            if (it.networkChangedDuringDictation || it.selectedSettings == null) checkEndpointsOnce(it)
+        }
     }
 
     private fun onStartTranscription(attachToEnd: String) {
@@ -365,9 +413,11 @@ class WhisperInputService : InputMethodService() {
         session.userInteracted = true
         if (session.transcribing) return
         val recorder = recorderManager ?: return
+        val isManualRetry = !recorder.isRecording && session.audio != null
         session.dictationActive = true
         settingsJob?.cancel()
         settingsJob = null
+        transcriptionJob?.cancel()
         if (recorder.isRecording) {
             session.recordingFile = recorder.stop()
             // Preserve the requested space across retries; Enter never submits the editor.
@@ -375,7 +425,7 @@ class WhisperInputService : InputMethodService() {
         }
         val request = ++requestGeneration
         session.transcribing = true
-        serviceScope.launch {
+        transcriptionJob = serviceScope.launch {
             val file = session.recordingFile
             if (session.audio == null) {
                 val bytes = try {
@@ -399,22 +449,34 @@ class WhisperInputService : InputMethodService() {
                 session.transcribing = false
                 session.dictationActive = false
                 showError("No usable audio was recorded. Please record again.")
-                startAvailabilityChecks(session)
+                if (session.networkChangedDuringDictation || session.selectedSettings == null) {
+                    checkEndpointsOnce(session)
+                }
                 return@launch
+            }
+            if (isManualRetry || session.selectedSettings == null) {
+                whisperKeyboard.setTranscribingHint(getString(R.string.testing_connection))
+                val (settings, result) = probeEndpoints(checkBoth = false)
+                if (!ownsRequest(session, request, audio)) return@launch
+                applyEndpointSelection(session, settings, result)
+                session.networkChangedDuringDictation = false
+                whisperKeyboard.setTranscribingHint(null)
             }
             val selected = session.selectedSettings
             if (selected == null) {
                 session.transcribing = false
-                showError("No transcription endpoint is available. Tap the microphone to retry or X to discard.")
+                showError("No transcription endpoint is available.")
                 return@launch
             }
+            val alternative = alternativeEndpointFor(session)
+            val tryingFallbackAsAlternative = !session.usingFallback
             try {
                 whisperTranscriber.startAsync(
                     selected, audio, AUDIO_MEDIA_TYPE_M4A, session.suffix,
-                    { text ->
+                    { text, usedAlternative ->
                         serviceScope.launch result@{
                             if (!ownsRequest(session, request, audio)) return@result
-                            // The transcriber emits callback(null) before its error callback; let
+                            // The transcriber emits callback(null, false) before its error callback; let
                             // that error path finish the request instead of treating it as empty speech.
                             if (text == null) return@result
                             val committed = EditorOperations.commitTranscription(session.connection, text)
@@ -422,8 +484,18 @@ class WhisperInputService : InputMethodService() {
                                 session.transcribing = false
                                 session.audio = null
                                 session.dictationActive = false
+                                if (usedAlternative && alternative != null) {
+                                    session.selectedSettings = alternative
+                                    session.usingFallback = tryingFallbackAsAlternative
+                                    whisperKeyboard.setEndpointStatus(
+                                        if (tryingFallbackAsAlternative) EndpointStatus.ReadyFallback
+                                        else EndpointStatus.Ready
+                                    )
+                                }
                                 resetKeyboard()
-                                startAvailabilityChecks(session)
+                                if (session.networkChangedDuringDictation) {
+                                    checkEndpointsOnce(session)
+                                }
                                 if (session.settings?.autoSwitch == true && isCurrentDictationTarget(session)) {
                                     onSwitchIme()
                                 }
@@ -439,6 +511,20 @@ class WhisperInputService : InputMethodService() {
                             session.transcribing = false
                             // WhisperTranscriber only emits fixed, sanitized client-side messages.
                             showError(message)
+                        }
+                    },
+                    alternative = alternative,
+                    onAttempt = { state ->
+                        if (ownsRequest(session, request, audio)) {
+                            whisperKeyboard.setTranscribingHint(when (state) {
+                                is TranscriptionAttemptState.Retrying -> getString(
+                                    R.string.keyboard_retrying_hint, state.attempt, state.maxAttempts
+                                )
+                                TranscriptionAttemptState.TryingAlternative -> getString(
+                                    if (tryingFallbackAsAlternative) R.string.keyboard_trying_fallback_hint
+                                    else R.string.keyboard_trying_primary_hint
+                                )
+                            })
                         }
                     },
                 )
@@ -459,11 +545,15 @@ class WhisperInputService : InputMethodService() {
         activeSession?.userInteracted = true
         discardAudio()
         resetKeyboard()
-        activeSession?.let { startAvailabilityChecks(it) }
+        activeSession?.let {
+            if (it.networkChangedDuringDictation || it.selectedSettings == null) checkEndpointsOnce(it)
+        }
     }
 
     private fun discardAudio() {
         requestGeneration++
+        transcriptionJob?.cancel()
+        transcriptionJob = null
         whisperTranscriber.stop()
         recorderManager?.cancel()
         activeSession?.apply {
@@ -563,8 +653,31 @@ class WhisperInputService : InputMethodService() {
             connectivity.unregisterNetworkCallback(networkCallback)
             networkCallbackRegistered = false
         }
+        networkRefreshHandler.removeCallbacksAndMessages(null)
         serviceScope.cancel()
         keyboardReady = false
         super.onDestroy()
     }
 }
+
+private fun NetworkCapabilities.toSnapshot(): NetworkCapabilitiesSnapshot {
+    var transports = 0
+    if (hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transports = transports or 1
+    if (hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transports = transports or 2
+    if (hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) transports = transports or 4
+    if (hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports = transports or 8
+    if (hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) transports = transports or 16
+    return NetworkCapabilitiesSnapshot(
+        transports = transports,
+        hasInternet = hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+        isValidated = hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+        isNotVpn = hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN),
+    )
+}
+
+private fun LinkProperties.toSnapshot(): NetworkLinkSnapshot = NetworkLinkSnapshot(
+    interfaceName = interfaceName,
+    addresses = linkAddresses.mapTo(mutableSetOf()) { it.toString() },
+    dnsServers = dnsServers.mapNotNullTo(mutableSetOf()) { it.hostAddress },
+    domains = domains,
+)

@@ -163,6 +163,40 @@ class EndpointAvailabilityTest {
         assertEquals("/prefix/v1/models", request.path)
         assertEquals(0L, request.bodySize)
         assertNull(request.getHeader("Authorization"))
+        assertEquals("close", request.getHeader("Connection"))
+    }
+
+    @Test fun probeSurvivesServerClosingIdleConnectionBetweenChecks() = runBlocking {
+        val server = server()
+        server.enqueue(models().setSocketPolicy(SocketPolicy.DISCONNECT_AT_END))
+        server.enqueue(models())
+        val probe = EndpointProbe(client())
+        assertEquals(ProbeResult.Ready, probe.check(settings(server)))
+        assertEquals(ProbeResult.Ready, probe.check(settings(server)))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun defaultProbeClientEnablesRetriesAndSurvivesClosedKeepAliveConnections() = runBlocking {
+        val defaultClient = EndpointProbe.newHttpClient()
+            .newBuilder().proxy(Proxy.NO_PROXY).build().also { clients += it }
+        assertTrue(defaultClient.retryOnConnectionFailure)
+        assertFalse(defaultClient.followRedirects)
+        assertFalse(defaultClient.followSslRedirects)
+        assertEquals(3000, defaultClient.connectTimeoutMillis)
+        assertEquals(4000, defaultClient.readTimeoutMillis)
+        assertEquals(5000, defaultClient.callTimeoutMillis)
+        val server = server()
+        server.enqueue(models().setSocketPolicy(SocketPolicy.DISCONNECT_AT_END))
+        server.enqueue(models())
+        val target = AppSettings(
+            model = "whisper-1",
+            endpoint = server.url("/v1/audio/transcriptions").toString(),
+            allowInsecure = true,
+        )
+        val probe = EndpointProbe(defaultClient)
+        assertEquals(ProbeResult.Ready, probe.check(target))
+        assertEquals(ProbeResult.Ready, probe.check(target))
+        assertEquals(2, server.requestCount)
     }
 
     @Test fun errorsMissingModelsAndInvalidBodiesAreUnavailable() = runBlocking {
@@ -195,7 +229,7 @@ class EndpointAvailabilityTest {
             val selection = EndpointAvailability { result }.inspect(settings(server))
             assertEquals(settings(server), selection.selected)
             assertEquals(result, selection.selectedProbe)
-            assertFalse(selection.shouldPausePolling())
+            assertFalse(selection.usingFallback)
         }
     }
 

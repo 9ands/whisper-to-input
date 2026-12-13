@@ -45,4 +45,8 @@ object EndpointPolicy {
 }
 
 /** Messages in this exception are fixed client strings, never untrusted server/error text. */
-class TranscriptionException(message: String) : Exception(message)
+class TranscriptionException(
+    message: String,
+    val isTimeout: Boolean = false,
+    val allowsFailover: Boolean = false,
+) : Exception(message)

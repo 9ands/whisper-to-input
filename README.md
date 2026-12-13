@@ -82,24 +82,24 @@ For a private server that only supports HTTP, enable **Allow unsecure HTTP** exp
 
 Enter a **Fallback transcription server** URL to enable fallback, or leave it empty to disable it. Configure its own model, language, and optional key.
 
-While the voice keyboard is visible, automatic checks probe both servers concurrently and prefer a verified main, then a verified fallback, then an unverified main or fallback. A running upload stays on its original endpoint; these checks select the server for subsequent dictation rather than automatically replaying an upload.
+When the voice keyboard opens, an endpoint check probes both servers concurrently and prefers a verified main, then a verified fallback, then an unverified main or fallback. Once an endpoint is usable, no further checks run while idle or during dictation unless the network disconnects or changes, or settings are saved.
 
 | Status | Meaning and next step |
 | --- | --- |
 | **Ready.** | The server's model list includes your configured model. Tap the microphone. |
-| **Ready. Using the fallback endpoint.** | The fallback is selected. Later checks keep trying the main server. |
+| **Ready. Using the fallback endpoint.** | The fallback is selected. Reopening the keyboard, changing networks, or tapping retry prefers the main server again. |
 | **Model unverified. Dictation available.** | Model discovery is unsupported, unreadable, or does not list the model. You can still attempt transcription. |
 | **Endpoint(s) unavailable** | Check the URL, network, authentication, and server. Tap refresh to check again. |
-| **Endpoint probe timeout** | No usable endpoint was found before timeout. Tap refresh to resume checks. |
+| **Endpoint probe timeout** | No usable endpoint was found before timeout. Tap refresh to check again. |
 
-Checks normally repeat every 30–60 seconds while an endpoint is usable. Unavailable checks retry at roughly 10, 20, and 40 seconds with jitter. Checks pause during recording, sending, and while audio is waiting to be resent. They resume after successful insertion or cancellation, and stop when the keyboard hides or the input session ends. **Test connection** checks the settings form without saving it. Neither model discovery nor a successful connection check uploads audio or proves transcription will succeed.
+When you tap Stop, the app uploads to the selected endpoint, retrying up to three times on timeout before trying the alternative endpoint once (if configured). Non-retryable errors are shown immediately. **Test connection** checks the settings form without saving it. Neither model discovery nor a successful connection check uploads audio or proves transcription will succeed.
 
 ## Keyboard controls
 
 | Control | What it does |
 | --- | --- |
-| Microphone / Stop / Resend | Start recording; stop and send it for transcription. After a failed send, resend the retained recording. When idle without a recording and endpoints are unavailable, refresh their status. |
-| Cancel (X) | Discard the recording or cancel the active upload, return to idle, and resume endpoint checks. |
+| Microphone / Stop / Retry | Start recording; stop and send it for transcription. After a failed send, reconnect and resend the retained recording in one tap. When idle without a recording and endpoints are unavailable, refresh their status. |
+| Cancel (X) | Discard the recording or cancel the active upload/retry, delete retained audio, and return to idle. |
 | Back arrow | Return to the previous keyboard; open the picker if Android has no previous keyboard. Leaving cancels unfinished dictation. |
 | Settings | Open the app's configuration screen. |
 | Backspace | Delete the selection or previous Unicode code point; hold to repeat. |

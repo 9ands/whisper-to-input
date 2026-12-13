@@ -1,5 +1,7 @@
 package com.example.whispertoinput
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -15,6 +17,16 @@ import javax.net.ssl.SSLException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+internal data class TranscriptionOutcome(
+    val text: String,
+    val usedAlternative: Boolean,
+)
+
+internal sealed class TranscriptionAttemptState {
+    data class Retrying(val attempt: Int, val maxAttempts: Int) : TranscriptionAttemptState()
+    object TryingAlternative : TranscriptionAttemptState()
+}
+
 /** The callback owns and closes every response; no response object escapes to a cancelled coroutine. */
 class TranscriptionClient internal constructor(
     private val client: OkHttpClient = newHttpClient()
@@ -29,6 +41,43 @@ class TranscriptionClient internal constructor(
 
     suspend fun transcribe(settings: AppSettings, audio: ByteArray, mediaType: String): String =
         transcribe(TranscriptionProtocol.buildRequest(settings, audio, mediaType))
+
+    internal suspend fun transcribeWithRetry(
+        primary: AppSettings,
+        alternative: AppSettings?,
+        audio: ByteArray,
+        mediaType: String,
+        maxTimeoutAttempts: Int = DEFAULT_TIMEOUT_ATTEMPTS,
+        retryDelayMillis: Long = DEFAULT_RETRY_DELAY_MILLIS,
+        onAttempt: suspend (TranscriptionAttemptState) -> Unit = {},
+    ): TranscriptionOutcome {
+        var lastError: TranscriptionException? = null
+        for (attempt in 1..maxTimeoutAttempts) {
+            if (attempt > 1) {
+                onAttempt(TranscriptionAttemptState.Retrying(attempt, maxTimeoutAttempts))
+                if (retryDelayMillis > 0L) delay(retryDelayMillis)
+            }
+            try {
+                return TranscriptionOutcome(transcribe(primary, audio, mediaType), usedAlternative = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: TranscriptionException) {
+                lastError = e
+                if (e.isTimeout && attempt < maxTimeoutAttempts) {
+                    continue
+                }
+                if (!e.allowsFailover || alternative == null) {
+                    throw e
+                }
+                break
+            }
+        }
+        if (alternative != null && lastError?.allowsFailover == true) {
+            onAttempt(TranscriptionAttemptState.TryingAlternative)
+            return TranscriptionOutcome(transcribe(alternative, audio, mediaType), usedAlternative = true)
+        }
+        throw lastError ?: TranscriptionException("Transcription failed. Check your settings and try again.")
+    }
 
     private suspend fun transcribe(request: Request): String {
         return suspendCancellableCoroutine { continuation ->
@@ -77,21 +126,33 @@ class TranscriptionClient internal constructor(
     }
 
     companion object {
+        const val DEFAULT_TIMEOUT_ATTEMPTS = 3
+        const val DEFAULT_RETRY_DELAY_MILLIS = 500L
+
         fun newHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .callTimeout(150, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(35, TimeUnit.SECONDS)
             .followRedirects(false)
             .followSslRedirects(false)
             // Avoid transparently resending an upload after a connection failure.
             .retryOnConnectionFailure(false)
             .build()
 
-        private fun networkError(error: IOException): TranscriptionException = TranscriptionException(when (error) {
-            is SSLException -> "The secure connection failed. Check the server's HTTPS certificate."
-            is InterruptedIOException -> "The transcription request timed out. Check the server and try again."
-            else -> "Could not reach the transcription server. Check the endpoint and network connection."
-        })
+        private fun networkError(error: IOException): TranscriptionException = when (error) {
+            is SSLException -> TranscriptionException(
+                "The secure connection failed. Check the server's HTTPS certificate."
+            )
+            is InterruptedIOException -> TranscriptionException(
+                "The transcription request timed out. Check the server and try again.",
+                isTimeout = true,
+                allowsFailover = true,
+            )
+            else -> TranscriptionException(
+                "Could not reach the transcription server. Check the endpoint and network connection.",
+                allowsFailover = true,
+            )
+        }
     }
 }
