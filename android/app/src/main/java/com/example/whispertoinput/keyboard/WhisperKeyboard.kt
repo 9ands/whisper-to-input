@@ -20,6 +20,7 @@
 package com.example.whispertoinput.keyboard
 
 import android.content.res.ColorStateList
+import android.util.TypedValue
 import androidx.core.content.ContextCompat
 import android.view.LayoutInflater
 import android.view.View
@@ -105,6 +106,7 @@ class WhisperKeyboard {
         buttonBackspace = view.findViewById(R.id.btn_backspace)
         labelStatus = view.findViewById(R.id.label_status)
         labelHint = view.findViewById(R.id.label_hint)
+        applyBoundedHeaderTextSizes(view)
         waitingIcon = view.findViewById(R.id.pb_waiting_icon)
         amplitudeRing = view.findViewById(R.id.mic_amplitude_ring)
         buttonMic?.setOnClickListener {
@@ -330,5 +332,22 @@ class WhisperKeyboard {
             if (!recording) { alpha = 0.15f; scaleX = 1f; scaleY = 1f }
         }
         view.keepScreenOn = active && !sensitiveInput
+    }
+
+    private fun applyBoundedHeaderTextSizes(view: View) {
+        val boundedScale = boundFontScale(view.resources.configuration.fontScale)
+        val density = view.resources.displayMetrics.density
+        labelStatus?.setTextSize(TypedValue.COMPLEX_UNIT_PX, STATUS_TEXT_SIZE_SP * boundedScale * density)
+        labelHint?.setTextSize(TypedValue.COMPLEX_UNIT_PX, HINT_TEXT_SIZE_SP * boundedScale * density)
+    }
+
+    internal companion object {
+        const val STATUS_TEXT_SIZE_SP = 16f
+        const val HINT_TEXT_SIZE_SP = 12f
+        const val MAX_FONT_SCALE = 1.3f
+
+        fun boundFontScale(fontScale: Float): Float =
+            if (!fontScale.isFinite() || fontScale <= 0f) 1.0f
+            else fontScale.coerceAtMost(MAX_FONT_SCALE)
     }
 }

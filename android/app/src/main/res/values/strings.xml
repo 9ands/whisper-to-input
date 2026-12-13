@@ -157,7 +157,7 @@
     <string name="keyboard_error">Could not transcribe.</string>
     <string name="stop_speech_to_text">Stop recording and transcribe.</string>
     <string name="cancel_dictation">Cancel dictation.</string>
-    <string name="keyboard_retry_hint">%1$s Recording kept. Tap retry to resend or X to discard.</string>
+    <string name="keyboard_retry_hint">Tap retry or X · %1$s</string>
     <string name="retry_dictation">Retry the current recording.</string>
     <string name="open_settings">Open dictation settings.</string>
     <string name="enter_key">Enter</string>

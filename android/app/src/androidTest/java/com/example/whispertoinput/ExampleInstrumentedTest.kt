@@ -2,12 +2,15 @@
 package com.example.whispertoinput
 
 import android.Manifest
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.security.NetworkSecurityPolicy
 import android.util.TypedValue
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
@@ -187,44 +190,96 @@ class ExampleInstrumentedTest {
     @Test fun endpointChecksUpdateIdleStatusWithoutInterruptingRecordingOrErrors() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
+                var retained = false
                 val keyboard = WhisperKeyboard()
-                val view = keyboard.setup(activity.layoutInflater, {}, {}, {}, {}, {}, {}, {}, {}, {}, { false })
-                val status = view.findViewById<android.widget.TextView>(R.id.label_status)
+                val view = keyboard.setup(
+                    inflaterForFontScale(activity, 1.0f),
+                    {}, {}, {}, {}, {}, {}, {}, {}, {},
+                    { retained },
+                )
+                val status = view.findViewById<TextView>(R.id.label_status)
+                val hint = view.findViewById<TextView>(R.id.label_hint)
                 assertEquals(activity.getString(R.string.testing_connection), status.text.toString())
                 keyboard.setEndpointStatus(EndpointStatus.Unavailable)
                 assertEquals(activity.getString(R.string.endpoint_unavailable), status.text.toString())
-                val hint = view.findViewById<android.widget.TextView>(R.id.label_hint)
-                fun measureHeight(): Int {
-                    view.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.AT_MOST))
-                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                    return view.measuredHeight
+                val readyHeight = run {
+                    keyboard.setEndpointStatus(EndpointStatus.Ready)
+                    measureKeyboardAtWidth(view, 1080)
                 }
-                keyboard.setEndpointStatus(EndpointStatus.Ready)
-                val readyHeight = measureHeight()
+                if (activity.resources.displayMetrics.density == 3.0f) {
+                    assertEquals(750, readyHeight)
+                }
+
+                keyboard.setEndpointStatus(EndpointStatus.Checking)
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                keyboard.setEndpointStatus(EndpointStatus.Unavailable)
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
                 val timeout = activity.getString(R.string.endpoint_probe_timeout)
                 keyboard.setEndpointStatus(EndpointStatus.Unavailable, timeout)
                 assertEquals("Endpoint(s) unavailable.", status.text.toString())
                 assertEquals("Endpoint probe timeout.", hint.text.toString())
-                assertEquals(readyHeight, measureHeight())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                keyboard.setEndpointStatus(
+                    EndpointStatus.Unavailable,
+                    "Primary: Cannot reach the server. Fallback: Connected, but model \"openai/whisper-1\" is not on the server.",
+                )
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
                 keyboard.setEndpointStatus(EndpointStatus.ReadyFallback)
                 assertEquals("Ready. Using the fallback endpoint.", status.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
                 keyboard.setEndpointStatus(EndpointStatus.Ready)
                 keyboard.tryStartRecording()
                 keyboard.setEndpointStatus(EndpointStatus.Ready)
                 assertEquals(activity.getString(R.string.recording), status.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
                 keyboard.tryStartTranscribing("")
                 assertEquals(activity.getString(R.string.keyboard_transcribing_hint), hint.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
                 val retryingHint = activity.getString(R.string.keyboard_retrying_hint, 2, 3)
                 keyboard.setTranscribingHint(retryingHint)
                 assertEquals(retryingHint, hint.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                keyboard.setSensitiveInput(true)
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+                keyboard.setSensitiveInput(false)
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
                 keyboard.reset()
                 assertEquals(activity.getString(R.string.keyboard_ready), status.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
                 keyboard.showError("Retry your recording.")
                 keyboard.setEndpointStatus(EndpointStatus.ReadyFallback)
                 assertEquals(activity.getString(R.string.keyboard_error), status.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                keyboard.showError("Could not reach the transcription server.")
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                retained = true
+                keyboard.showError("Could not reach the transcription server.")
+                assertTrue(hint.text.toString().startsWith("Tap retry or X"))
+                assertTrue(hint.text.toString().contains("Could not reach the transcription server."))
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                keyboard.showError(
+                    "The server rejected authentication. Check the API key and permissions, then save settings again.",
+                )
+                assertTrue(hint.text.toString().startsWith("Tap retry or X"))
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                retained = false
                 keyboard.reset()
                 assertEquals("Ready. Using the fallback endpoint.", status.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
             }
         }
     }
@@ -388,140 +443,273 @@ class ExampleInstrumentedTest {
                     assertEquals("instrumentation-only-openrouter-key", activity.findViewById<EditText>(R.id.field_api_key).text.toString())
                     assertTrue("Settings screen must protect secrets from screenshots", activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
                     capture(activity.findViewById(android.R.id.content), activity.getExternalFilesDir(null)!!, "settings-$label")
-                    val keyboard = WhisperKeyboard()
-                    val view = keyboard.setup(activity.layoutInflater, {}, {}, {}, {}, {}, {}, {}, {}, {}, { true })
-                    activity.setContentView(view)
-                    view.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST))
-                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                    keyboard.setEndpointStatus(EndpointStatus.Ready)
-                    capture(view, activity.getExternalFilesDir(null)!!, "keyboard-$label")
-                    keyboard.setShowShiftEnter(true)
-                    view.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST))
-                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                    val shiftEnter = view.findViewById<View>(R.id.btn_shift_enter)
-                    val enter = view.findViewById<View>(R.id.btn_enter)
-                    assertEquals(View.VISIBLE, shiftEnter.visibility)
-                    assertEquals(enter.width, shiftEnter.width)
-                    assertEquals(enter.height, shiftEnter.height)
-                    val space = view.findViewById<View>(R.id.btn_space_bar)
-                    assertTrue(space.left > shiftEnter.right)
-                    assertEquals(enter.left - space.right, space.left - shiftEnter.right)
-                    capture(view, activity.getExternalFilesDir(null)!!, "keyboard-shift-enter-$label")
-                    keyboard.setShowShiftEnter(false)
-                    view.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST))
-                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                    keyboard.setSensitiveInput(true)
-                    keyboard.setEndpointStatus(EndpointStatus.Checking)
-                    assertSensitiveMicState(activity, view)
-                    view.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST))
-                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                    capture(view, activity.getExternalFilesDir(null)!!, "keyboard-sensitive-$label")
-                    keyboard.setSensitiveInput(false)
-                    keyboard.setEndpointStatus(EndpointStatus.Ready)
-                    keyboard.tryStartRecording()
-                    view.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST))
-                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                    capture(view, activity.getExternalFilesDir(null)!!, "keyboard-listening-$label")
-                    keyboard.reset()
-                    keyboard.showError("Could not reach the transcription server.")
-                    assertEquals(View.VISIBLE, view.findViewById<View>(R.id.btn_cancel).visibility)
-                    assertEquals(activity.getString(R.string.retry_dictation), view.findViewById<View>(R.id.btn_mic).contentDescription)
-                    view.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST))
-                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                    capture(view, activity.getExternalFilesDir(null)!!, "keyboard-retry-$label")
-                    keyboard.reset()
+                    val height10 = captureKeyboardStates(activity, label, suffix = "", fontScale = 1.0f)
+                    val height15 = captureKeyboardStates(activity, label, suffix = "-font15", fontScale = 1.5f)
+                    if (activity.resources.displayMetrics.density == 3.0f) {
+                        assertEquals(750, height10)
+                    }
+                    assertTrue(
+                        "Expected bounded font_scale=1.5 keyboard height ($height15) to exceed 1.0 height ($height10)",
+                        height15 > height10,
+                    )
                 }
             }
         }
     }
 
+    private fun captureKeyboardStates(
+        activity: MainActivity,
+        themeLabel: String,
+        suffix: String,
+        fontScale: Float,
+    ): Int {
+        val outputDir = activity.getExternalFilesDir(null)!!
+        val keyboard = WhisperKeyboard()
+        val view = keyboard.setup(
+            inflaterForFontScale(activity, fontScale),
+            {}, {}, {}, {}, {}, {}, {}, {}, {},
+            { true },
+        )
+        assertEquals(fontScale, view.resources.configuration.fontScale, 0.001f)
+        activity.setContentView(view)
+
+        fun measureAndLayout(): Int {
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.AT_MOST),
+            )
+            view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+            return view.measuredHeight
+        }
+
+        keyboard.setEndpointStatus(EndpointStatus.Ready)
+        val expectedHeight = measureAndLayout()
+        capture(view, outputDir, "keyboard$suffix-$themeLabel")
+
+        keyboard.setShowShiftEnter(true)
+        assertEquals(expectedHeight, measureAndLayout())
+        val shiftEnter = view.findViewById<View>(R.id.btn_shift_enter)
+        val enter = view.findViewById<View>(R.id.btn_enter)
+        assertEquals(View.VISIBLE, shiftEnter.visibility)
+        assertEquals(enter.width, shiftEnter.width)
+        assertEquals(enter.height, shiftEnter.height)
+        val space = view.findViewById<View>(R.id.btn_space_bar)
+        assertTrue(space.left > shiftEnter.right)
+        assertEquals(enter.left - space.right, space.left - shiftEnter.right)
+        capture(view, outputDir, "keyboard-shift-enter$suffix-$themeLabel")
+
+        keyboard.setShowShiftEnter(false)
+        keyboard.setSensitiveInput(true)
+        keyboard.setEndpointStatus(EndpointStatus.Checking)
+        assertSensitiveMicState(activity, view)
+        assertEquals(expectedHeight, measureAndLayout())
+        capture(view, outputDir, "keyboard-sensitive$suffix-$themeLabel")
+
+        keyboard.setSensitiveInput(false)
+        keyboard.setEndpointStatus(EndpointStatus.Ready)
+        keyboard.tryStartRecording()
+        assertEquals(expectedHeight, measureAndLayout())
+        capture(view, outputDir, "keyboard-listening$suffix-$themeLabel")
+
+        keyboard.reset()
+        keyboard.showError("Could not reach the transcription server.")
+        assertEquals(View.VISIBLE, view.findViewById<View>(R.id.btn_cancel).visibility)
+        assertEquals(activity.getString(R.string.retry_dictation), view.findViewById<View>(R.id.btn_mic).contentDescription)
+        assertEquals(expectedHeight, measureAndLayout())
+        capture(view, outputDir, "keyboard-retry$suffix-$themeLabel")
+        keyboard.reset()
+        return expectedHeight
+    }
+
     @Test fun topBarIconsAlignWithSideKeysAndStatusGroup() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val keyboard = WhisperKeyboard()
-                val view = keyboard.setup(
-                    activity.layoutInflater,
-                    {}, {}, {}, {}, {}, {}, {}, {}, {},
-                    { true },
-                )
-                val previousIme = view.findViewById<View>(R.id.btn_previous_ime)
-                val settings = view.findViewById<View>(R.id.btn_settings)
-                val statusGroup = view.findViewById<View>(R.id.status_group)
-                val cancel = view.findViewById<View>(R.id.btn_cancel)
-                val backspace = view.findViewById<View>(R.id.btn_backspace)
-                val shiftEnter = view.findViewById<View>(R.id.btn_shift_enter)
-                val enter = view.findViewById<View>(R.id.btn_enter)
-
                 val keySizePx = TypedValue.applyDimension(
                     TypedValue.COMPLEX_UNIT_DIP,
                     56f,
                     activity.resources.displayMetrics,
                 ).roundToInt()
 
-                fun measureAt1080() {
-                    view.measure(
-                        View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.AT_MOST),
-                    )
-                    view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-                }
-
                 fun centerX(v: View): Float = (v.left + v.right) / 2f
                 fun centerY(v: View): Float = (v.top + v.bottom) / 2f
 
-                fun assertAlignment(includeShiftEnter: Boolean) {
-                    assertEquals(keySizePx, previousIme.width)
-                    assertEquals(keySizePx, previousIme.height)
-                    assertEquals(keySizePx, settings.width)
-                    assertEquals(keySizePx, settings.height)
-                    assertEquals(backspace.width, previousIme.width)
-                    assertEquals(backspace.height, previousIme.height)
-                    assertEquals(enter.width, settings.width)
-                    assertEquals(enter.height, settings.height)
-                    assertEquals(backspace.paddingLeft, previousIme.paddingLeft)
-                    assertEquals(backspace.paddingRight, previousIme.paddingRight)
-                    assertEquals(backspace.paddingTop, previousIme.paddingTop)
-                    assertEquals(backspace.paddingBottom, previousIme.paddingBottom)
-                    assertEquals(enter.paddingLeft, settings.paddingLeft)
-                    assertEquals(enter.paddingRight, settings.paddingRight)
-                    assertEquals(enter.paddingTop, settings.paddingTop)
-                    assertEquals(enter.paddingBottom, settings.paddingBottom)
-
-                    assertEquals(centerX(cancel), centerX(previousIme), 0f)
-                    if (includeShiftEnter) {
-                        assertEquals(View.VISIBLE, shiftEnter.visibility)
-                        assertEquals(centerX(shiftEnter), centerX(previousIme), 0f)
-                    }
-                    assertEquals(centerX(backspace), centerX(settings), 0f)
-                    assertEquals(centerX(enter), centerX(settings), 0f)
-
-                    val statusCenterY = centerY(statusGroup)
-                    assertTrue(
-                        "btn_previous_ime vertical center ${centerY(previousIme)} != status_group vertical center $statusCenterY",
-                        abs(centerY(previousIme) - statusCenterY) <= 1f,
+                fun verifyAtFontScale(fontScale: Float, expectStatusExceedsKey: Boolean) {
+                    val keyboard = WhisperKeyboard()
+                    val view = keyboard.setup(
+                        inflaterForFontScale(activity, fontScale),
+                        {}, {}, {}, {}, {}, {}, {}, {}, {},
+                        { true },
                     )
-                    assertTrue(
-                        "btn_settings vertical center ${centerY(settings)} != status_group vertical center $statusCenterY",
-                        abs(centerY(settings) - statusCenterY) <= 1f,
+                    val previousIme = view.findViewById<View>(R.id.btn_previous_ime)
+                    val settings = view.findViewById<View>(R.id.btn_settings)
+                    val statusGroup = view.findViewById<View>(R.id.status_group)
+                    val statusLabel = view.findViewById<TextView>(R.id.label_status)
+                    val hintLabel = view.findViewById<TextView>(R.id.label_hint)
+                    val cancel = view.findViewById<View>(R.id.btn_cancel)
+                    val backspace = view.findViewById<View>(R.id.btn_backspace)
+                    val shiftEnter = view.findViewById<View>(R.id.btn_shift_enter)
+                    val enter = view.findViewById<View>(R.id.btn_enter)
+
+                    fun assertAlignment(includeShiftEnter: Boolean) {
+                        assertEquals(keySizePx, previousIme.width)
+                        assertEquals(keySizePx, previousIme.height)
+                        assertEquals(keySizePx, settings.width)
+                        assertEquals(keySizePx, settings.height)
+                        assertEquals(backspace.width, previousIme.width)
+                        assertEquals(backspace.height, previousIme.height)
+                        assertEquals(enter.width, settings.width)
+                        assertEquals(enter.height, settings.height)
+                        assertEquals(backspace.paddingLeft, previousIme.paddingLeft)
+                        assertEquals(backspace.paddingRight, previousIme.paddingRight)
+                        assertEquals(backspace.paddingTop, previousIme.paddingTop)
+                        assertEquals(backspace.paddingBottom, previousIme.paddingBottom)
+                        assertEquals(enter.paddingLeft, settings.paddingLeft)
+                        assertEquals(enter.paddingRight, settings.paddingRight)
+                        assertEquals(enter.paddingTop, settings.paddingTop)
+                        assertEquals(enter.paddingBottom, settings.paddingBottom)
+
+                        assertEquals(centerX(cancel), centerX(previousIme), 0f)
+                        if (includeShiftEnter) {
+                            assertEquals(View.VISIBLE, shiftEnter.visibility)
+                            assertEquals(centerX(shiftEnter), centerX(previousIme), 0f)
+                        }
+                        assertEquals(centerX(backspace), centerX(settings), 0f)
+                        assertEquals(centerX(enter), centerX(settings), 0f)
+
+                        val statusCenterY = centerY(statusGroup)
+                        assertTrue(
+                            "btn_previous_ime vertical center ${centerY(previousIme)} != status_group vertical center $statusCenterY",
+                            abs(centerY(previousIme) - statusCenterY) <= 1f,
+                        )
+                        assertTrue(
+                            "btn_settings vertical center ${centerY(settings)} != status_group vertical center $statusCenterY",
+                            abs(centerY(settings) - statusCenterY) <= 1f,
+                        )
+                    }
+
+                    keyboard.setEndpointStatus(EndpointStatus.Ready)
+                    keyboard.setShowShiftEnter(true)
+                    val readyHeight = measureKeyboardAtWidth(view, 1080)
+                    if (expectStatusExceedsKey) {
+                        assertTrue(
+                            "Expected font_scale=$fontScale status_group (${statusGroup.height}px) to exceed button height (${previousIme.height}px)",
+                            statusGroup.height > previousIme.height,
+                        )
+                    } else {
+                        assertEquals(keySizePx, statusGroup.height)
+                    }
+                    assertAlignment(includeShiftEnter = true)
+
+                    keyboard.setShowShiftEnter(false)
+                    keyboard.showError("Could not reach the transcription server.")
+                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+                    if (expectStatusExceedsKey) {
+                        assertTrue(
+                            "Expected font_scale=$fontScale status_group (${statusGroup.height}px) to exceed button height (${previousIme.height}px)",
+                            statusGroup.height > previousIme.height,
+                        )
+                    } else {
+                        assertEquals(keySizePx, statusGroup.height)
+                    }
+                    assertAlignment(includeShiftEnter = false)
+                    assertEquals(
+                        "Status title '${statusLabel.text}' clipped at font_scale=$fontScale",
+                        0,
+                        statusLabel.layout.getEllipsisCount(0),
+                    )
+                    assertTrue(hintLabel.lineCount <= 2)
+
+                    keyboard.reset()
+                    keyboard.setSensitiveInput(true)
+                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+                    assertEquals(
+                        "Status title '${statusLabel.text}' clipped at font_scale=$fontScale",
+                        0,
+                        statusLabel.layout.getEllipsisCount(0),
+                    )
+                    keyboard.setSensitiveInput(false)
+
+                    keyboard.setEndpointStatus(EndpointStatus.Checking)
+                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+                    keyboard.setEndpointStatus(
+                        EndpointStatus.Unavailable,
+                        "Primary: Cannot reach the server. Fallback: Connected, but model \"openai/whisper-1\" is not on the server.",
+                    )
+                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+                    keyboard.setEndpointStatus(EndpointStatus.ReadyFallback)
+                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+                    keyboard.setEndpointStatus(EndpointStatus.Ready)
+                    keyboard.tryStartRecording()
+                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+                    keyboard.tryStartTranscribing("")
+                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+                }
+
+                verifyAtFontScale(fontScale = 1.0f, expectStatusExceedsKey = false)
+                verifyAtFontScale(fontScale = 1.5f, expectStatusExceedsKey = true)
+            }
+        }
+    }
+
+    @Test fun fontScaleBoundingPreservesSmallScalesAndClampsLargeScales() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+
+                fun inflateAndMeasure(fontScale: Float): Triple<View, TextView, TextView> {
+                    val keyboard = WhisperKeyboard()
+                    val view = keyboard.setup(
+                        inflaterForFontScale(activity, fontScale),
+                        {}, {}, {}, {}, {}, {}, {}, {}, {},
+                        { true },
+                    )
+                    keyboard.setEndpointStatus(EndpointStatus.Ready)
+                    measureKeyboardAtWidth(view, 1080)
+                    return Triple(
+                        view,
+                        view.findViewById(R.id.label_status),
+                        view.findViewById(R.id.label_hint),
                     )
                 }
 
-                keyboard.setEndpointStatus(EndpointStatus.Ready)
-                keyboard.setShowShiftEnter(true)
-                measureAt1080()
-                assertEquals(keySizePx, statusGroup.height)
-                assertAlignment(includeShiftEnter = true)
+                val (_, status085, hint085) = inflateAndMeasure(0.85f)
+                assertEquals(16f * 0.85f * density, status085.textSize, 0.01f)
+                assertEquals(12f * 0.85f * density, hint085.textSize, 0.01f)
 
-                keyboard.setShowShiftEnter(false)
-                keyboard.showError("Could not reach the transcription server.")
-                measureAt1080()
-                assertTrue(
-                    "Expected multi-line retry status_group (${statusGroup.height}px) to exceed button height (${previousIme.height}px)",
-                    statusGroup.height > previousIme.height,
-                )
-                assertAlignment(includeShiftEnter = false)
+                val (view10, status10, hint10) = inflateAndMeasure(1.0f)
+                assertEquals(16f * density, status10.textSize, 0.01f)
+                assertEquals(12f * density, hint10.textSize, 0.01f)
+
+                val (view15, status15, hint15) = inflateAndMeasure(1.5f)
+                assertTrue(status15.textSize > status10.textSize)
+                assertTrue(hint15.textSize > hint10.textSize)
+                assertTrue(status15.textSize < 16f * 1.5f * density)
+                assertTrue(hint15.textSize < 12f * 1.5f * density)
+
+                val (view20, status20, hint20) = inflateAndMeasure(2.0f)
+                assertEquals(status15.textSize, status20.textSize, 0.01f)
+                assertEquals(hint15.textSize, hint20.textSize, 0.01f)
+                assertEquals(view15.measuredHeight, view20.measuredHeight)
+                assertTrue(view15.measuredHeight > view10.measuredHeight)
             }
         }
+    }
+
+    private fun inflaterForFontScale(activity: MainActivity, fontScale: Float): LayoutInflater {
+        val config = Configuration(activity.resources.configuration).apply {
+            this.fontScale = fontScale
+        }
+        val scaledContext = ContextThemeWrapper(activity.createConfigurationContext(config), R.style.Theme_WhisperToInput)
+        return activity.layoutInflater.cloneInContext(scaledContext)
+    }
+
+    private fun measureKeyboardAtWidth(view: View, widthPx: Int): Int {
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.AT_MOST),
+        )
+        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+        return view.measuredHeight
     }
 
     private fun editFields(view: View): List<EditText> = when (view) {
