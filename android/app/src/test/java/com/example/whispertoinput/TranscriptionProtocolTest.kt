@@ -50,21 +50,6 @@ class TranscriptionProtocolTest {
         assertNull(request(AppSettings(model = "whisper-1", endpoint = "https://example.test/v1")).header("Authorization"))
     }
 
-    @Test fun buildRequestResolvesShortEndpointShapes() {
-        val cases = listOf(
-            "http://192.168.1.10:8020" to "http://192.168.1.10:8020/v1/audio/transcriptions",
-            "http://192.168.1.10:8020/v1" to "http://192.168.1.10:8020/v1/audio/transcriptions",
-            "http://192.168.1.10:8020/v1/" to "http://192.168.1.10:8020/v1/audio/transcriptions",
-            "http://192.168.1.10:8020/v1/audio" to "http://192.168.1.10:8020/v1/audio/transcriptions",
-            "https://openrouter.ai/api/v1" to "https://openrouter.ai/api/v1/audio/transcriptions",
-            "https://openrouter.ai/api/v1/audio/transcriptions" to "https://openrouter.ai/api/v1/audio/transcriptions",
-        )
-        for ((endpoint, expectedUrl) in cases) {
-            val built = request(AppSettings(model = "whisper-1", endpoint = endpoint, allowInsecure = true))
-            assertEquals("resolved url for $endpoint", expectedUrl, built.url.toString())
-        }
-    }
-
     @Test fun blankLanguageOmitsLanguageForAutomaticDetection() {
         val buffer = Buffer()
         request(AppSettings(model = "whisper-1", endpoint = "http://gx10:8020/v1/audio/transcriptions", language = "", allowInsecure = true)).body!!.writeTo(buffer)

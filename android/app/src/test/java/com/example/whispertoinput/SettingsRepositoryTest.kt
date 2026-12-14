@@ -125,16 +125,6 @@ class SettingsRepositoryTest {
         assertFalse(settings.showShiftEnter)
     }
 
-    @Test fun shiftEnterTogglePersistsAcrossRepositoryInstances() = runBlocking {
-        val store = MemoryStore()
-        val credentials = MemoryCredentials()
-        val repository = SettingsRepository(store, credentials)
-        repository.save(AppSettings(model = "whisper-1", endpoint = "https://example.test/transcribe", showShiftEnter = true, allowInsecure = true))
-        assertTrue(SettingsRepository(store, credentials).load().showShiftEnter)
-        repository.save(repository.load().copy(showShiftEnter = false))
-        assertFalse(SettingsRepository(store, credentials).load().showShiftEnter)
-    }
-
     @Test fun migrationEncryptsLegacyCredentialThenRemovesPlaintext() = runBlocking {
         val store = MemoryStore(preferencesOf(API_KEY to "unit-test-token"))
         val credentials = MemoryCredentials()
@@ -273,16 +263,17 @@ class SettingsRepositoryTest {
         val repository = SettingsRepository(store, credentials)
         val settings = AppSettings(endpoint = "https://example.test/transcribe", model = "custom-model",
             language = "fr", apiKey = "unit-test-token", autoRecord = true, autoSwitch = true,
-            trailingSpace = true, allowInsecure = false)
+            trailingSpace = true, showShiftEnter = true, allowInsecure = false)
         repository.save(settings)
-        assertEquals(settings, repository.load())
+        assertEquals(settings, SettingsRepository(store, credentials).load())
         assertNull(store.state.value[API_KEY])
         assertFalse(store.state.value.asMap().values.contains("unit-test-token"))
-        repository.save(settings.copy(apiKey = "", language = "", fallbackLanguage = ""))
-        val cleared = repository.load()
+        repository.save(settings.copy(apiKey = "", language = "", fallbackLanguage = "", showShiftEnter = false))
+        val cleared = SettingsRepository(store, credentials).load()
         assertEquals("", cleared.apiKey)
         assertEquals("", cleared.language)
         assertEquals("", cleared.fallbackLanguage)
+        assertFalse(cleared.showShiftEnter)
     }
 
     @Test fun tornSaveRefusesToUseNewKeyWithPreviousEndpoint() = runBlocking {

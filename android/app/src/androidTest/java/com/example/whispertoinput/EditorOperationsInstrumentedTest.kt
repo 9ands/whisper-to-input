@@ -35,39 +35,21 @@ class EditorOperationsInstrumentedTest {
         assertTrue(events.all { it.keyCode == KeyEvent.KEYCODE_ENTER && it.isShiftPressed })
     }
 
-    @Test fun rejectedInsertionRetainsAudioUntilSuccessfulRetry() = onMain { view ->
-        val audio = java.io.File.createTempFile("insertion-retry-", ".m4a", view.context.cacheDir)
-        audio.writeText("test-only-audio")
+    @Test fun commitTranscriptionHandlesRejectionExceptionAndBlankSpeech() = onMain { view ->
         var accepted = false
         val connection = object : BaseInputConnection(view, true) {
             override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean = accepted
         }
-        try {
-            assertFalse(EditorOperations.commitTranscription(connection, "recognized text", audio))
-            assertTrue(audio.isFile)
-            assertTrue(audio.length() > 0)
-            accepted = true
-            assertTrue(EditorOperations.commitTranscription(connection, "recognized text", audio))
-            assertFalse(audio.exists())
-        } finally {
-            audio.delete()
-        }
-    }
+        assertFalse(EditorOperations.commitTranscription(connection, "recognized text"))
+        accepted = true
+        assertTrue(EditorOperations.commitTranscription(connection, "recognized text"))
+        assertFalse(EditorOperations.commitTranscription(connection, " "))
 
-    @Test fun insertionExceptionAndBlankSpeechRetainAudio() = onMain { view ->
-        val audio = java.io.File.createTempFile("insertion-error-", ".m4a", view.context.cacheDir)
-        val connection = object : BaseInputConnection(view, true) {
+        val throwingConnection = object : BaseInputConnection(view, true) {
             override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean =
                 throw IllegalStateException("Editor rejected insertion")
         }
-        try {
-            assertFalse(EditorOperations.commitTranscription(connection, "recognized text", audio))
-            assertTrue(audio.exists())
-            assertFalse(EditorOperations.commitTranscription(connection, " ", audio))
-            assertTrue(audio.exists())
-        } finally {
-            audio.delete()
-        }
+        assertFalse(EditorOperations.commitTranscription(throwingConnection, "recognized text"))
     }
 
     @Test fun unsupportedCodePointDeletionSendsPairedDeleteEvents() = onMain { view ->

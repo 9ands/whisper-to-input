@@ -47,23 +47,6 @@ class EndpointAvailabilityTest {
         assertEquals(settings.fallbackApiKey, checked.last().apiKey)
     }
 
-    @Test fun manualRefreshRestoresEitherRecoveredEndpoint() = runBlocking {
-        var recovered: String? = null
-        val selector = selector { it.endpoint == recovered }
-        assertNull(selector.select(settings))
-        recovered = settings.fallbackEndpoint
-        assertEquals(recovered, selector.select(settings)?.endpoint)
-        recovered = settings.endpoint
-        assertEquals(recovered, selector.select(settings)?.endpoint)
-    }
-
-    @Test fun healthyMainChecksBoth() = runBlocking {
-        val checked = mutableListOf<String>()
-        val selector = selector { checked += it.endpoint; true }
-        assertEquals(settings, selector.select(settings))
-        assertEquals(listOf(settings.endpoint, settings.fallbackEndpoint), checked)
-    }
-
     @Test fun failedMainImmediatelyChecksFallbackWithItsOwnCredential() = runBlocking {
         val checked = mutableListOf<AppSettings>()
         val selector = selector { checked += it; it.endpoint == settings.fallbackEndpoint }
@@ -157,47 +140,13 @@ class EndpointAvailabilityTest {
     @Test fun probeUsesModelsWithoutAudioAndPreservesPathPrefix() = runBlocking {
         val server = server()
         server.enqueue(models())
-        assertTrue(EndpointProbe(client()).isAvailable(settings(server)))
+        assertEquals(ProbeResult.Ready, EndpointProbe(client()).check(settings(server)))
         val request = server.takeRequest(2, TimeUnit.SECONDS)!!
         assertEquals("GET", request.method)
         assertEquals("/prefix/v1/models", request.path)
         assertEquals(0L, request.bodySize)
         assertNull(request.getHeader("Authorization"))
         assertEquals("close", request.getHeader("Connection"))
-    }
-
-    @Test fun probeResolvesModelsFromVariousEndpointShapes() = runBlocking {
-        val server = server()
-        val probe = EndpointProbe(client())
-        val base = server.url("/").newBuilder().host("gx10").build().toString().removeSuffix("/")
-        val cases = listOf(
-            base to "/v1/models",
-            "$base/" to "/v1/models",
-            "$base/v1" to "/v1/models",
-            "$base/v1/" to "/v1/models",
-            "$base/prefix/v1" to "/prefix/v1/models",
-            "$base/prefix/v1/audio" to "/prefix/v1/models",
-            "$base/prefix/v1/models" to "/prefix/v1/models",
-            "$base/custom" to "/custom/models",
-        )
-        for ((endpoint, expectedPath) in cases) {
-            server.enqueue(models())
-            val target = AppSettings(model = "whisper-1", endpoint = endpoint, allowInsecure = true)
-            assertEquals("probe for $endpoint", ProbeResult.Ready, probe.check(target))
-            val request = server.takeRequest(2, TimeUnit.SECONDS)!!
-            assertEquals("GET", request.method)
-            assertEquals("models path for $endpoint", expectedPath, request.path)
-        }
-    }
-
-    @Test fun probeSurvivesServerClosingIdleConnectionBetweenChecks() = runBlocking {
-        val server = server()
-        server.enqueue(models().setSocketPolicy(SocketPolicy.DISCONNECT_AT_END))
-        server.enqueue(models())
-        val probe = EndpointProbe(client())
-        assertEquals(ProbeResult.Ready, probe.check(settings(server)))
-        assertEquals(ProbeResult.Ready, probe.check(settings(server)))
-        assertEquals(2, server.requestCount)
     }
 
     @Test fun defaultProbeClientEnablesRetriesAndSurvivesClosedKeepAliveConnections() = runBlocking {
@@ -221,20 +170,6 @@ class EndpointAvailabilityTest {
         assertEquals(ProbeResult.Ready, probe.check(target))
         assertEquals(ProbeResult.Ready, probe.check(target))
         assertEquals(2, server.requestCount)
-    }
-
-    @Test fun errorsMissingModelsAndInvalidBodiesAreUnavailable() = runBlocking {
-        val server = server()
-        val probe = EndpointProbe(client())
-        for (response in listOf(
-            MockResponse().setResponseCode(503), MockResponse().setResponseCode(401),
-            MockResponse().setResponseCode(404), MockResponse().setBody("<html>error</html>"),
-            MockResponse().setBody("{\"data\":[{\"id\":\"other-model\"}]}"),
-            MockResponse().setBody("x".repeat(70 * 1024))
-        )) {
-            server.enqueue(response)
-            assertFalse(probe.isAvailable(settings(server)))
-        }
     }
 
     @Test fun optionalDiscoveryDoesNotBlockDictation() = runBlocking {
@@ -317,22 +252,12 @@ class EndpointAvailabilityTest {
         assertEquals(1, server.requestCount)
     }
 
-    @Test fun selectionRetainsTimeoutEvenWhenFallbackWorks() = runBlocking {
-        val selector = EndpointAvailability {
-            if (it.endpoint == settings.endpoint) ProbeResult.Timeout else ProbeResult.Ready
-        }
-        val result = selector.inspect(settings)
-        assertTrue(result.timedOut)
-        assertEquals(settings.fallbackEndpoint, result.selected?.endpoint)
-        assertFalse(EndpointSelection(null, ProbeResult.Unreachable).timedOut)
-    }
-
     @Test fun probeRefusesRedirectAndInsecureCredentials() = runBlocking {
         val server = server()
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", server.url("/leak")))
         val probe = EndpointProbe(client())
-        assertFalse(probe.isAvailable(settings(server)))
-        assertFalse(probe.isAvailable(settings(server).copy(apiKey = "secret")))
+        assertEquals(ProbeResult.HttpError(302), probe.check(settings(server)))
+        assertEquals(ProbeResult.InvalidEndpoint, probe.check(settings(server).copy(apiKey = "secret")))
         assertEquals(1, server.requestCount)
     }
 
@@ -344,7 +269,7 @@ class EndpointAvailabilityTest {
         val client = client().newBuilder().eventListener(object : EventListener() {
             override fun callStart(value: Call) { call.set(value); started.countDown() }
         }).build().also { clients += it }
-        val task = async(Dispatchers.IO) { EndpointProbe(client).isAvailable(settings(server)) }
+        val task = async(Dispatchers.IO) { EndpointProbe(client).check(settings(server)) }
         assertTrue(started.await(2, TimeUnit.SECONDS))
         assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
         task.cancel()

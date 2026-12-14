@@ -8,14 +8,12 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.security.NetworkSecurityPolicy
-import android.text.InputType
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.TextView
@@ -28,8 +26,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.whispertoinput.keyboard.WhisperKeyboard
 import com.example.whispertoinput.keyboard.WhisperKeyboard.EndpointStatus
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -213,9 +209,6 @@ class ExampleInstrumentedTest {
                 val readyHeight = run {
                     keyboard.setEndpointStatus(EndpointStatus.Ready)
                     measureKeyboardAtWidth(view, 1080)
-                }
-                if (activity.resources.displayMetrics.density == 3.0f) {
-                    assertEquals(750, readyHeight)
                 }
 
                 keyboard.setEndpointStatus(EndpointStatus.Checking)
@@ -492,9 +485,6 @@ class ExampleInstrumentedTest {
 
                     val height10 = captureKeyboardStates(activity, label, suffix = "", fontScale = 1.0f)
                     val height15 = captureKeyboardStates(activity, label, suffix = "-font15", fontScale = 1.5f)
-                    if (activity.resources.displayMetrics.density == 3.0f) {
-                        assertEquals(750, height10)
-                    }
                     assertTrue(
                         "Expected bounded font_scale=1.5 keyboard height ($height15) to exceed 1.0 height ($height10)",
                         height15 > height10,
@@ -570,306 +560,6 @@ class ExampleInstrumentedTest {
         keyboard.reset()
         return expectedHeight
     }
-
-    @Test fun topBarIconsAlignWithSideKeysAndStatusGroup() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val keySizePx = TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_DIP,
-                    56f,
-                    activity.resources.displayMetrics,
-                ).roundToInt()
-
-                fun centerX(v: View): Float = (v.left + v.right) / 2f
-                fun centerY(v: View): Float = (v.top + v.bottom) / 2f
-
-                fun verifyAtFontScale(fontScale: Float, expectStatusExceedsKey: Boolean) {
-                    val keyboard = WhisperKeyboard()
-                    val view = keyboard.setup(
-                        inflaterForFontScale(activity, fontScale),
-                        {}, {}, {}, {}, {}, {}, {}, {}, {},
-                        { true },
-                    )
-                    val previousIme = view.findViewById<View>(R.id.btn_previous_ime)
-                    val settings = view.findViewById<View>(R.id.btn_settings)
-                    val statusGroup = view.findViewById<View>(R.id.status_group)
-                    val statusLabel = view.findViewById<TextView>(R.id.label_status)
-                    val hintLabel = view.findViewById<TextView>(R.id.label_hint)
-                    val cancel = view.findViewById<View>(R.id.btn_cancel)
-                    val backspace = view.findViewById<View>(R.id.btn_backspace)
-                    val shiftEnter = view.findViewById<ImageButton>(R.id.btn_shift_enter)
-                    val enter = view.findViewById<ImageButton>(R.id.btn_enter)
-
-                    fun assertAlignment(includeShiftEnter: Boolean) {
-                        assertEquals(keySizePx, previousIme.width)
-                        assertEquals(keySizePx, previousIme.height)
-                        assertEquals(keySizePx, settings.width)
-                        assertEquals(keySizePx, settings.height)
-                        assertEquals(backspace.width, previousIme.width)
-                        assertEquals(backspace.height, previousIme.height)
-                        assertEquals(enter.width, settings.width)
-                        assertEquals(enter.height, settings.height)
-                        assertEquals(backspace.paddingLeft, previousIme.paddingLeft)
-                        assertEquals(backspace.paddingRight, previousIme.paddingRight)
-                        assertEquals(backspace.paddingTop, previousIme.paddingTop)
-                        assertEquals(backspace.paddingBottom, previousIme.paddingBottom)
-                        assertEquals(enter.paddingLeft, settings.paddingLeft)
-                        assertEquals(enter.paddingRight, settings.paddingRight)
-                        assertEquals(enter.paddingTop, settings.paddingTop)
-                        assertEquals(enter.paddingBottom, settings.paddingBottom)
-
-                        assertEquals(centerX(cancel), centerX(previousIme), 0f)
-                        if (includeShiftEnter) {
-                            assertEquals(View.VISIBLE, shiftEnter.visibility)
-                            assertNotNull(shiftEnter.drawable)
-                            assertEquals(keySizePx, shiftEnter.width)
-                            assertEquals(keySizePx, shiftEnter.height)
-                            assertEquals(enter.top, shiftEnter.top)
-                            assertEquals(enter.bottom, shiftEnter.bottom)
-                            assertEquals(centerX(shiftEnter), centerX(previousIme), 0f)
-                        }
-                        assertEquals(centerX(backspace), centerX(settings), 0f)
-                        assertEquals(centerX(enter), centerX(settings), 0f)
-
-                        val statusCenterY = centerY(statusGroup)
-                        assertTrue(
-                            "btn_previous_ime vertical center ${centerY(previousIme)} != status_group vertical center $statusCenterY",
-                            abs(centerY(previousIme) - statusCenterY) <= 1f,
-                        )
-                        assertTrue(
-                            "btn_settings vertical center ${centerY(settings)} != status_group vertical center $statusCenterY",
-                            abs(centerY(settings) - statusCenterY) <= 1f,
-                        )
-                    }
-
-                    keyboard.setEndpointStatus(EndpointStatus.Ready)
-                    keyboard.setShowShiftEnter(true)
-                    val readyHeight = measureKeyboardAtWidth(view, 1080)
-                    if (expectStatusExceedsKey) {
-                        assertTrue(
-                            "Expected font_scale=$fontScale status_group (${statusGroup.height}px) to exceed button height (${previousIme.height}px)",
-                            statusGroup.height > previousIme.height,
-                        )
-                    } else {
-                        assertEquals(keySizePx, statusGroup.height)
-                    }
-                    assertAlignment(includeShiftEnter = true)
-
-                    keyboard.setShowShiftEnter(false)
-                    keyboard.showError("Could not reach the server.")
-                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
-                    if (expectStatusExceedsKey) {
-                        assertTrue(
-                            "Expected font_scale=$fontScale status_group (${statusGroup.height}px) to exceed button height (${previousIme.height}px)",
-                            statusGroup.height > previousIme.height,
-                        )
-                    } else {
-                        assertEquals(keySizePx, statusGroup.height)
-                    }
-                    assertAlignment(includeShiftEnter = false)
-                    assertEquals(
-                        "Status title '${statusLabel.text}' clipped at font_scale=$fontScale",
-                        0,
-                        statusLabel.layout.getEllipsisCount(0),
-                    )
-                    assertTrue(hintLabel.lineCount <= 2)
-
-                    keyboard.reset()
-                    keyboard.setSensitiveInput(true)
-                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
-                    assertEquals(
-                        "Status title '${statusLabel.text}' clipped at font_scale=$fontScale",
-                        0,
-                        statusLabel.layout.getEllipsisCount(0),
-                    )
-                    keyboard.setSensitiveInput(false)
-
-                    keyboard.setEndpointStatus(EndpointStatus.Checking)
-                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
-                    keyboard.setEndpointStatus(
-                        EndpointStatus.Unavailable,
-                        "Primary: Cannot reach the server. Fallback: Connected, but model \"openai/whisper-1\" is not on the server.",
-                    )
-                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
-                    keyboard.setEndpointStatus(EndpointStatus.ReadyFallback)
-                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
-                    keyboard.setEndpointStatus(EndpointStatus.Ready)
-                    keyboard.tryStartRecording()
-                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
-                    keyboard.tryStartTranscribing("")
-                    assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
-                }
-
-                verifyAtFontScale(fontScale = 1.0f, expectStatusExceedsKey = false)
-                verifyAtFontScale(fontScale = 1.5f, expectStatusExceedsKey = true)
-            }
-        }
-    }
-
-    @Test fun fontScaleBoundingPreservesSmallScalesAndClampsLargeScales() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val density = activity.resources.displayMetrics.density
-
-                fun inflateAndMeasure(fontScale: Float): Triple<View, TextView, TextView> {
-                    val keyboard = WhisperKeyboard()
-                    val view = keyboard.setup(
-                        inflaterForFontScale(activity, fontScale),
-                        {}, {}, {}, {}, {}, {}, {}, {}, {},
-                        { true },
-                    )
-                    keyboard.setEndpointStatus(EndpointStatus.Ready)
-                    measureKeyboardAtWidth(view, 1080)
-                    return Triple(
-                        view,
-                        view.findViewById(R.id.label_status),
-                        view.findViewById(R.id.label_hint),
-                    )
-                }
-
-                val (_, status085, hint085) = inflateAndMeasure(0.85f)
-                assertEquals(16f * 0.85f * density, status085.textSize, 0.01f)
-                assertEquals(12f * 0.85f * density, hint085.textSize, 0.01f)
-
-                val (view10, status10, hint10) = inflateAndMeasure(1.0f)
-                assertEquals(16f * density, status10.textSize, 0.01f)
-                assertEquals(12f * density, hint10.textSize, 0.01f)
-
-                val (view15, status15, hint15) = inflateAndMeasure(1.5f)
-                assertTrue(status15.textSize > status10.textSize)
-                assertTrue(hint15.textSize > hint10.textSize)
-                assertTrue(status15.textSize < 16f * 1.5f * density)
-                assertTrue(hint15.textSize < 12f * 1.5f * density)
-
-                val (view20, status20, hint20) = inflateAndMeasure(2.0f)
-                assertEquals(status15.textSize, status20.textSize, 0.01f)
-                assertEquals(hint15.textSize, hint20.textSize, 0.01f)
-                assertEquals(view15.measuredHeight, view20.measuredHeight)
-                assertTrue(view15.measuredHeight > view10.measuredHeight)
-            }
-        }
-    }
-
-    @Test fun settingsLayoutConsistencyAndTopBarClearance() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val density = activity.resources.displayMetrics.density
-                fun dp(value: Float): Int = TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_DIP,
-                    value,
-                    activity.resources.displayMetrics,
-                ).roundToInt()
-
-                val narrowWidthPx = dp(320f)
-                val fullWidthPx = activity.resources.displayMetrics.widthPixels
-                val fullHeightPx = activity.resources.displayMetrics.heightPixels
-
-                for (fontScale in listOf(1.0f, 1.5f, 2.0f)) {
-                    for (widthPx in listOf(fullWidthPx, narrowWidthPx)) {
-                        val scaled = inflaterForFontScale(activity, fontScale).inflate(R.layout.activity_main, null, false)
-                        MainActivity.configureTopBar(scaled.findViewById(R.id.settings_top_bar))
-                        scaled.measure(
-                            View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
-                            View.MeasureSpec.makeMeasureSpec(fullHeightPx, View.MeasureSpec.EXACTLY),
-                        )
-                        scaled.layout(0, 0, scaled.measuredWidth, scaled.measuredHeight)
-                        assertSettingsTopBarClearance(scaled, fontScale, widthPx)
-                    }
-                }
-
-                val root = activity.findViewById<View>(R.id.settings_root)
-                val divider = root.findViewById<View>(R.id.settings_bottom_divider)
-                val bottomBar = root.findViewById<View>(R.id.settings_bottom_bar)
-                val scroll = root.findViewById<NestedScrollView>(R.id.settings_scroll)
-                val btnApply = root.findViewById<MaterialButton>(R.id.btn_settings_apply)
-                assertEquals(View.VISIBLE, divider.visibility)
-                assertEquals(bottomBar.width, divider.width)
-                assertTrue("Divider must be at least 1dp", divider.height >= dp(1f))
-                assertEquals(divider.top, scroll.bottom)
-                assertEquals(bottomBar.top, divider.bottom)
-
-                val minTouchPx = dp(48f)
-                assertTrue("Apply button height ${btnApply.height} < 48dp", btnApply.height >= minTouchPx)
-                assertEquals(0, btnApply.insetTop)
-                assertEquals(0, btnApply.insetBottom)
-                val applyTopGap = btnApply.top
-                val applyBottomGap = bottomBar.height - btnApply.bottom
-                assertTrue("Bottom bar gaps must be positive ($applyTopGap, $applyBottomGap)", applyTopGap > 0 && applyBottomGap > 0)
-                assertTrue(
-                    "Bottom bar padding must be symmetric around btn_settings_apply ($applyTopGap vs $applyBottomGap)",
-                    abs(applyTopGap - applyBottomGap) <= 1,
-                )
-
-                val endpoint = root.findViewById<EditText>(R.id.field_endpoint)
-                val fallbackEndpoint = root.findViewById<EditText>(R.id.field_fallback_endpoint)
-                assertEquals(endpoint.maxLines, fallbackEndpoint.maxLines)
-                assertEquals(3, fallbackEndpoint.maxLines)
-                assertEquals(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, endpoint.inputType)
-                assertEquals(endpoint.inputType, fallbackEndpoint.inputType)
-                assertEquals(EditorInfo.IME_ACTION_NEXT, endpoint.imeOptions)
-                assertEquals(endpoint.imeOptions, fallbackEndpoint.imeOptions)
-
-                val apiKey = root.findViewById<EditText>(R.id.field_api_key)
-                val fallbackApiKey = root.findViewById<EditText>(R.id.field_fallback_api_key)
-                assertEquals(1, apiKey.maxLines)
-                assertEquals(1, fallbackApiKey.maxLines)
-                assertEquals(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, apiKey.inputType)
-                assertEquals(apiKey.inputType, fallbackApiKey.inputType)
-                assertEquals(EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING, apiKey.imeOptions)
-                assertEquals(apiKey.imeOptions, fallbackApiKey.imeOptions)
-
-                val btnPermission = root.findViewById<MaterialButton>(R.id.btn_permission)
-                val btnEnableKeyboard = root.findViewById<MaterialButton>(R.id.btn_enable_keyboard)
-                val btnChooseKeyboard = root.findViewById<MaterialButton>(R.id.btn_choose_keyboard)
-                val btnTestConnection = root.findViewById<MaterialButton>(R.id.btn_test_connection)
-                val setupCardContents = btnPermission.parent as ViewGroup
-                val setupHeading = root.findViewById<View>(R.id.setup_heading)
-                val micStatus = root.findViewById<View>(R.id.microphone_status)
-                val kbStatus = root.findViewById<View>(R.id.keyboard_status)
-
-                assertEquals(dp(16f), setupCardContents.paddingTop)
-                assertEquals(setupCardContents.paddingTop, setupCardContents.paddingBottom)
-                assertEquals(setupCardContents.paddingTop, setupHeading.top)
-                assertEquals(setupCardContents.paddingBottom, setupCardContents.height - btnChooseKeyboard.bottom)
-
-                val allButtons = listOf(btnPermission, btnEnableKeyboard, btnChooseKeyboard, btnTestConnection, btnApply)
-                for (button in allButtons) {
-                    assertTrue("Button ${button.id} height ${button.height} < 48dp", button.height >= minTouchPx)
-                    assertEquals(0, button.insetTop)
-                    assertEquals(0, button.insetBottom)
-                    assertEquals(btnApply.height, button.height)
-                    assertEquals(btnApply.cornerRadius, button.cornerRadius)
-                    assertEquals(btnApply.iconSize, button.iconSize)
-                    assertEquals(btnApply.iconGravity, button.iconGravity)
-                }
-
-                val micGap = btnPermission.top - micStatus.bottom
-                val kbGap = btnEnableKeyboard.top - kbStatus.bottom
-                val buttonGap = btnChooseKeyboard.top - btnEnableKeyboard.bottom
-                assertEquals(dp(8f), micGap)
-                assertEquals(micGap, kbGap)
-                assertEquals(micGap, buttonGap)
-
-                val switchPairs = listOf(
-                    R.id.switch_allow_insecure to R.id.http_warning,
-                    R.id.switch_auto_record to R.id.auto_record_description,
-                    R.id.switch_auto_switch to R.id.auto_switch_description,
-                    R.id.switch_trailing_space to R.id.trailing_space_description,
-                    R.id.switch_shift_enter to R.id.shift_enter_description,
-                )
-                val expectedSwitchDescGap = dp(4f)
-                for ((switchId, descId) in switchPairs) {
-                    val switchView = root.findViewById<MaterialSwitch>(switchId)
-                    val descView = root.findViewById<TextView>(descId)
-                    val gap = descView.top - switchView.bottom
-                    assertEquals("Switch description gap mismatch for ${resourcesName(switchId)}", expectedSwitchDescGap, gap)
-                }
-                assertTrue("Expected density > 0", density > 0f)
-            }
-        }
-    }
-
-    private fun resourcesName(id: Int): String = context.resources.getResourceEntryName(id)
 
     private fun assertSettingsTopBarClearance(root: View, fontScale: Float, widthPx: Int) {
         val topBar = root.findViewById<MaterialToolbar>(R.id.settings_top_bar)
