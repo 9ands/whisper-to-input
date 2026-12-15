@@ -8,6 +8,7 @@ import okhttp3.Call
 import okhttp3.Dns
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -172,14 +173,38 @@ class EndpointAvailabilityTest {
         assertEquals(2, server.requestCount)
     }
 
+    private fun largeModelsCatalog(targetModel: String?, minBytes: Int): String {
+        val sb = StringBuilder(minBytes + 4096)
+        sb.append("{\"object\":\"list\",\"data\":[")
+        val description = "Multi-provider description with \\\"quotes\\\", slashes /a/b, unicode \\u2014 and metadata. ".repeat(12)
+        var index = 0
+        while (sb.length < minBytes) {
+            if (index > 0) sb.append(',')
+            sb.append("{\"id\":\"provider/model-")
+            sb.append(index)
+            sb.append("\",\"created\":1729555200,\"description\":\"")
+            sb.append(description)
+            sb.append("\",\"pricing\":{\"prompt\":\"0.000003\",\"completion\":\"0.000015\"},\"architecture\":{\"input_modalities\":[\"text\",\"audio\"],\"instruct_type\":null},\"top_provider\":{\"is_moderated\":true,\"nested\":{\"id\":\"whisper-1\"}}}")
+            index++
+        }
+        if (targetModel != null) {
+            if (index > 0) sb.append(',')
+            sb.append("{\"id\":\"")
+            sb.append(targetModel)
+            sb.append("\",\"object\":\"model\"}")
+        }
+        sb.append("]}")
+        return sb.toString()
+    }
+
     @Test fun optionalDiscoveryDoesNotBlockDictation() = runBlocking {
         val server = server()
         val probe = EndpointProbe(client())
         for (response in listOf(
             MockResponse().setResponseCode(404), MockResponse().setResponseCode(405),
             MockResponse().setBody("{}"), MockResponse().setBody("invalid json"),
+            MockResponse().setBody("""{"data":null}"""),
             MockResponse().setBody("""{"data":[{"id":"alias"}]}"""),
-            MockResponse().setBody("""{"padding":"${"x".repeat(70 * 1024)}","data":[{"id":"whisper-1"}]}""")
         )) {
             server.enqueue(response)
             val result = probe.check(settings(server))
@@ -190,6 +215,114 @@ class EndpointAvailabilityTest {
             assertEquals(result, selection.selectedProbe)
             assertFalse(selection.usingFallback)
         }
+    }
+
+    @Test fun probeParsesLargeCatalogsAboveSixtyFourKibAndOneMib() = runBlocking {
+        val server = server()
+        val probe = EndpointProbe(client())
+
+        val paddedOver64K = """{"padding":"${"x".repeat(70 * 1024)}","data":[{"id":"whisper-1"}]}"""
+        assertTrue(paddedOver64K.toByteArray(Charsets.UTF_8).size > 64 * 1024)
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(paddedOver64K))
+        assertEquals(ProbeResult.Ready, probe.check(settings(server)))
+
+        val catalogOver1M = largeModelsCatalog(targetModel = "openai/whisper-1", minBytes = 1200 * 1024)
+        assertTrue(catalogOver1M.toByteArray(Charsets.UTF_8).size > 1024 * 1024)
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(catalogOver1M))
+        assertEquals(ProbeResult.Ready, probe.check(settings(server).copy(model = "openai/whisper-1")))
+    }
+
+    @Test fun largePrimaryCatalogIsSelectedOverSmallerReadyFallback() = runBlocking {
+        val primaryServer = server()
+        val fallbackServer = server()
+        val primaryCatalog = largeModelsCatalog(targetModel = "openai/whisper-1", minBytes = 1200 * 1024)
+        assertTrue(primaryCatalog.toByteArray(Charsets.UTF_8).size > 1024 * 1024)
+        primaryServer.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(primaryCatalog))
+        fallbackServer.enqueue(models().setHeader("Content-Type", "application/json"))
+        val probe = EndpointProbe(client())
+        val combined = AppSettings(
+            model = "openai/whisper-1",
+            endpoint = primaryServer.url("/api/v1/audio/transcriptions").newBuilder().host("primary").build().toString(),
+            fallbackEndpoint = fallbackServer.url("/v1/audio/transcriptions").newBuilder().host("fallback").build().toString(),
+            fallbackModel = "whisper-1",
+            allowInsecure = true,
+        )
+        val selection = EndpointAvailability(probe::check).inspect(combined, checkBoth = true)
+        assertEquals(ProbeResult.Ready, selection.primary)
+        assertEquals(ProbeResult.Ready, selection.fallback)
+        assertEquals(combined, selection.selected)
+        assertFalse(selection.usingFallback)
+        assertEquals("/api/v1/models", primaryServer.takeRequest(2, TimeUnit.SECONDS)?.path)
+        assertEquals("/v1/models", fallbackServer.takeRequest(2, TimeUnit.SECONDS)?.path)
+    }
+
+    @Test fun probeReportsModelMissingInLargeCatalog() = runBlocking {
+        val server = server()
+        val catalogOver1M = largeModelsCatalog(targetModel = null, minBytes = 1200 * 1024)
+        assertTrue(catalogOver1M.toByteArray(Charsets.UTF_8).size > 1024 * 1024)
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(catalogOver1M))
+        assertEquals(ProbeResult.ModelMissing("whisper-1"), EndpointProbe(client()).check(settings(server)))
+    }
+
+    @Test fun probeHandlesJsonEscapesBomAndNonObjectEntries() = runBlocking {
+        val server = server()
+        val probe = EndpointProbe(client())
+        val escapedPayload =
+            "\uFEFF{\"meta\":{\"data\":[]},\"data\":[null,42,\"openai/whisper-1\",{\"id\":null},{\"id\":123},{\"id\":\"openai\\/whisper\\u002d1\"}]}"
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json; charset=utf-8").setBody(escapedPayload))
+        assertEquals(ProbeResult.Ready, probe.check(settings(server).copy(model = "openai/whisper-1")))
+
+        server.enqueue(MockResponse().setBody("""{"data":[{"id":"whisper-1","id":"other"}]}"""))
+        assertEquals(ProbeResult.ModelMissing("whisper-1"), probe.check(settings(server)))
+
+        server.enqueue(MockResponse().setBody("""{"data":[{"id":"other","id":"whisper-1"}]}"""))
+        assertEquals(ProbeResult.Ready, probe.check(settings(server)))
+    }
+
+    @Test fun probeRejectsMalformedTruncatedTrailingAndDeeplyNestedJson() = runBlocking {
+        val server = server()
+        val probe = EndpointProbe(client())
+        val deeplyNested = """{"a":${"[".repeat(100)}${"]".repeat(100)},"data":[{"id":"whisper-1"}]}"""
+        for (invalid in listOf(
+            """{"data":[{"id":"whisper-1"}""",
+            """{"data":[{"id":"whisper-1"}]} trailing""",
+            """[{"id":"whisper-1"}]""",
+            """{"data":{"id":"whisper-1"}}""",
+            deeplyNested,
+        )) {
+            server.enqueue(MockResponse().setBody(invalid))
+            assertEquals(ProbeResult.InvalidResponse, probe.check(settings(server)))
+        }
+    }
+
+    @Test fun probeEnforcesResponseSizeBoundForFixedAndChunkedBodies() = runBlocking {
+        val server = server()
+        val exactBody = """{"padding":"${"a".repeat(2048)}","data":[{"id":"whisper-1"}]}"""
+        val oversizedBody = """{"padding":"${"a".repeat(2049)}","data":[{"id":"whisper-1"}]}"""
+        val limit = exactBody.toByteArray(Charsets.UTF_8).size.toLong()
+        assertEquals(limit + 1L, oversizedBody.toByteArray(Charsets.UTF_8).size.toLong())
+        val boundedProbe = EndpointProbe(client(), maxResponseBytes = limit)
+
+        server.enqueue(MockResponse().setBody(exactBody))
+        assertEquals(ProbeResult.Ready, boundedProbe.check(settings(server)))
+
+        server.enqueue(MockResponse().setChunkedBody(exactBody, 256))
+        assertEquals(ProbeResult.Ready, boundedProbe.check(settings(server)))
+
+        server.enqueue(MockResponse().setBody(oversizedBody))
+        assertEquals(ProbeResult.InvalidResponse, boundedProbe.check(settings(server)))
+
+        server.enqueue(MockResponse().setChunkedBody(oversizedBody, 256))
+        assertEquals(ProbeResult.InvalidResponse, boundedProbe.check(settings(server)))
+
+        server.enqueue(MockResponse().setChunkedBody("$exactBody ", 256))
+        assertEquals(ProbeResult.InvalidResponse, boundedProbe.check(settings(server)))
+
+        val defaultProbe = EndpointProbe(client())
+        val overDefaultLimit =
+            """{"padding":"${"a".repeat(EndpointProbe.MAX_MODELS_RESPONSE_BYTES.toInt())}","data":[{"id":"whisper-1"}]}"""
+        server.enqueue(MockResponse().setChunkedBody(overDefaultLimit, 65536))
+        assertEquals(ProbeResult.InvalidResponse, defaultProbe.check(settings(server)))
     }
 
     @Test fun selectionPrefersVerifiedThenUnverifiedEndpoints() = runBlocking {
@@ -272,6 +405,28 @@ class EndpointAvailabilityTest {
         val task = async(Dispatchers.IO) { EndpointProbe(client).check(settings(server)) }
         assertTrue(started.await(2, TimeUnit.SECONDS))
         assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        task.cancel()
+        try { task.await(); fail("Cancellation must propagate") } catch (_: CancellationException) { }
+        assertTrue(call.get().isCanceled())
+    }
+
+    @Test fun cancellationDuringStreamingBodyCancelsProbeCall() = runBlocking {
+        val server = server()
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"padding":"${"x".repeat(128 * 1024)}","data":[{"id":"whisper-1"}]}""")
+                .setBodyDelay(5, TimeUnit.SECONDS)
+        )
+        val call = AtomicReference<Call>()
+        val headersReceived = CountDownLatch(1)
+        val client = client().newBuilder().eventListener(object : EventListener() {
+            override fun responseHeadersEnd(value: Call, response: Response) {
+                call.set(value)
+                headersReceived.countDown()
+            }
+        }).build().also { clients += it }
+        val task = async(Dispatchers.IO) { EndpointProbe(client).check(settings(server)) }
+        assertTrue(headersReceived.await(2, TimeUnit.SECONDS))
         task.cancel()
         try { task.await(); fail("Cancellation must propagate") } catch (_: CancellationException) { }
         assertTrue(call.get().isCanceled())
