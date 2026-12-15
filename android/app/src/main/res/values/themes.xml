@@ -116,8 +116,4 @@
         <item name="android:padding">16dp</item>
         <item name="android:scaleType">fitCenter</item>
     </style>
-    <style name="RegularText"><item name="android:textColor">@color/app_on_surface</item></style>
-    <style name="RegularImage"><item name="android:tint">@color/app_on_surface</item></style>
-    <style name="Background"><item name="android:background">@color/app_background</item></style>
-    <style name="TopBar"><item name="android:background">@color/app_outline</item></style>
 </resources>

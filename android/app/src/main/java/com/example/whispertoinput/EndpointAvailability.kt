@@ -50,18 +50,12 @@ internal data class EndpointSelection(
 
     val usingFallback: Boolean
         get() = selected != null && selectedProbe !== primary
-
-    val timedOut: Boolean
-        get() = primary == ProbeResult.Timeout || fallback == ProbeResult.Timeout
 }
 
 /** Checks never upload audio, follow redirects, or reuse the main endpoint's key for fallback. */
 internal class EndpointAvailability(
     private val probe: suspend (AppSettings) -> ProbeResult = sharedProbe::check
 ) {
-    suspend fun select(settings: AppSettings, checkBoth: Boolean = false): AppSettings? =
-        inspect(settings, checkBoth).selected
-
     suspend fun inspect(settings: AppSettings, checkBoth: Boolean = false): EndpointSelection = coroutineScope {
         val primary = async { probe(settings) }
         val fallbackSettings = settings.fallbackSettingsOrNull()
@@ -107,8 +101,6 @@ internal class EndpointProbe(
             .connectTimeout(3, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS)
             .callTimeout(5, TimeUnit.SECONDS).build()
     }
-
-    suspend fun isAvailable(settings: AppSettings): Boolean = check(settings) == ProbeResult.Ready
 
     suspend fun check(settings: AppSettings): ProbeResult {
         try {

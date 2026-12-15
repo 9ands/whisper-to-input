@@ -43,7 +43,7 @@ class EndpointAvailabilityTest {
     @Test fun manualRefreshChecksBothEvenWhenMainRecovers() = runBlocking {
         val checked = mutableListOf<AppSettings>()
         val selector = selector { checked += it; true }
-        assertEquals(settings, selector.select(settings, checkBoth = true))
+        assertEquals(settings, selector.inspect(settings, checkBoth = true).selected)
         assertEquals(listOf(settings.endpoint, settings.fallbackEndpoint), checked.map { it.endpoint })
         assertEquals(settings.fallbackApiKey, checked.last().apiKey)
     }
@@ -51,7 +51,7 @@ class EndpointAvailabilityTest {
     @Test fun failedMainImmediatelyChecksFallbackWithItsOwnCredential() = runBlocking {
         val checked = mutableListOf<AppSettings>()
         val selector = selector { checked += it; it.endpoint == settings.fallbackEndpoint }
-        val selected = selector.select(settings)!!
+        val selected = selector.inspect(settings).selected!!
         assertEquals(listOf(settings.endpoint, settings.fallbackEndpoint), checked.map { it.endpoint })
         assertEquals("fallback-secret", selected.apiKey)
         assertEquals(settings.fallbackModel, selected.model)
@@ -66,22 +66,22 @@ class EndpointAvailabilityTest {
             checked += it.endpoint
             it.endpoint == settings.fallbackEndpoint || mainAvailable
         }
-        assertEquals(settings.fallbackEndpoint, selector.select(settings)!!.endpoint)
+        assertEquals(settings.fallbackEndpoint, selector.inspect(settings).selected!!.endpoint)
         mainAvailable = true
         checked.clear()
-        assertEquals(settings.endpoint, selector.select(settings)!!.endpoint)
+        assertEquals(settings.endpoint, selector.inspect(settings).selected!!.endpoint)
         assertEquals(listOf(settings.endpoint, settings.fallbackEndpoint), checked)
     }
 
     @Test fun neitherAvailableReturnsNoEndpoint() = runBlocking {
         val checked = mutableListOf<String>()
-        assertNull(selector { checked += it.endpoint; false }.select(settings))
+        assertNull(selector { checked += it.endpoint; false }.inspect(settings).selected)
         assertEquals(listOf(settings.endpoint, settings.fallbackEndpoint), checked)
     }
 
     @Test fun optionalFallbackIsNeverCheckedWhenBlank() = runBlocking {
         var count = 0
-        assertNull(selector { count++; false }.select(settings.copy(fallbackEndpoint = "")))
+        assertNull(selector { count++; false }.inspect(settings.copy(fallbackEndpoint = "")).selected)
         assertEquals(1, count)
     }
 
@@ -96,7 +96,7 @@ class EndpointAvailabilityTest {
             ProbeResult.Ready
         }
         val before = testScheduler.currentTime
-        assertEquals(settings, selector.select(settings, checkBoth = true))
+        assertEquals(settings, selector.inspect(settings, checkBoth = true).selected)
         assertEquals(3000L, testScheduler.currentTime - before)
     }
 
@@ -107,7 +107,7 @@ class EndpointAvailabilityTest {
                 try { kotlinx.coroutines.awaitCancellation() } finally { fallbackCancelled = true }
             }
         }
-        assertEquals(settings, selector.select(settings))
+        assertEquals(settings, selector.inspect(settings).selected)
         assertTrue(fallbackCancelled)
         assertEquals(0L, testScheduler.currentTime)
     }
@@ -117,7 +117,7 @@ class EndpointAvailabilityTest {
         val selector = EndpointAvailability {
             try { kotlinx.coroutines.awaitCancellation() } finally { cancelled++ }
         }
-        val task = async { selector.select(settings) }
+        val task = async { selector.inspect(settings) }
         testScheduler.runCurrent()
         task.cancel()
         task.join()
@@ -379,7 +379,7 @@ class EndpointAvailabilityTest {
             ProbeResult.HttpError(302), ProbeResult.HttpError(503), ProbeResult.InvalidEndpoint,
             ProbeResult.Unreachable, ProbeResult.Timeout)) {
             assertFalse(failure.permitsTranscription)
-            assertNull(EndpointAvailability { failure }.select(settings))
+            assertNull(EndpointAvailability { failure }.inspect(settings).selected)
         }
     }
 

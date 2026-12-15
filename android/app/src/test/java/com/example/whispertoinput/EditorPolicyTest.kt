@@ -38,6 +38,11 @@ class EditorPolicyTest {
         for (variation in variations) {
             val type = InputType.TYPE_CLASS_TEXT or variation or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            assertEquals(DictationBlockReason.Password, EditorPolicy.blockReason(type, EditorInfo.IME_ACTION_DONE))
+            assertEquals(
+                DictationBlockReason.Password,
+                EditorPolicy.blockReason(type, EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING),
+            )
             assertTrue(EditorPolicy.isSensitive(type, EditorInfo.IME_ACTION_DONE))
             assertFalse(EditorPolicy.allowsDictation(type, EditorInfo.IME_ACTION_DONE))
         }
@@ -47,6 +52,7 @@ class EditorPolicyTest {
     fun blocksNumericPasswordWithNumberFlags() {
         val type = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD or
             InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+        assertEquals(DictationBlockReason.Password, EditorPolicy.blockReason(type, 0))
         assertTrue(EditorPolicy.isSensitive(type, 0))
         assertFalse(EditorPolicy.allowsDictation(type, 0))
     }
@@ -70,13 +76,17 @@ class EditorPolicyTest {
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
             InputType.TYPE_CLASS_PHONE,
         )
-        for (type in types) assertTrue(EditorPolicy.allowsDictation(type, EditorInfo.IME_ACTION_SEND))
+        for (type in types) {
+            assertNull(EditorPolicy.blockReason(type, EditorInfo.IME_ACTION_SEND))
+            assertTrue(EditorPolicy.allowsDictation(type, EditorInfo.IME_ACTION_SEND))
+        }
     }
 
     @Test
     fun noPersonalizedLearningBlocksEvenOtherwiseOrdinaryEditors() {
         val options = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         for (type in listOf(InputType.TYPE_CLASS_TEXT, InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE)) {
+            assertEquals(DictationBlockReason.Private, EditorPolicy.blockReason(type, options))
             assertTrue(EditorPolicy.isSensitive(type, options))
             assertFalse(EditorPolicy.allowsDictation(type, options))
         }
@@ -84,7 +94,13 @@ class EditorPolicyTest {
 
     @Test
     fun nullEditorCannotRecord() {
+        assertEquals(DictationBlockReason.Unsupported, EditorPolicy.blockReason(InputType.TYPE_NULL, 0))
+        assertFalse(EditorPolicy.isSensitive(InputType.TYPE_NULL, 0))
         assertFalse(EditorPolicy.allowsDictation(InputType.TYPE_NULL, 0))
+        assertEquals(
+            DictationBlockReason.Private,
+            EditorPolicy.blockReason(InputType.TYPE_NULL, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING),
+        )
     }
 
     @Test

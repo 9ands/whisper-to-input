@@ -50,6 +50,7 @@ class WhisperKeyboard {
     private enum class KeyboardStatus { Idle, Recording, Transcribing }
     private var keyboardStatus = KeyboardStatus.Idle
     private var sensitiveInput = false
+    private var sensitiveHintRes: Int = R.string.keyboard_sensitive_hint
     private var endpointDetail: String? = null
     private var endpointStatus = EndpointStatus.Checking
     private var errorMessage: String? = null
@@ -159,8 +160,9 @@ class WhisperKeyboard {
     }
 
     /** The service must call this before considering auto-record in a new editor. */
-    fun setSensitiveInput(sensitive: Boolean) {
+    fun setSensitiveInput(sensitive: Boolean, hintRes: Int = R.string.keyboard_sensitive_hint) {
         sensitiveInput = sensitive
+        sensitiveHintRes = if (sensitive) hintRes else R.string.keyboard_sensitive_hint
         if (sensitive) {
             cancelActiveOperation()
             errorMessage = null
@@ -198,7 +200,13 @@ class WhisperKeyboard {
 
     fun setEndpointStatus(status: EndpointStatus, detail: String? = null) {
         val visibleDetail = detail.takeIf { status == EndpointStatus.Unavailable }
-        if (endpointStatus == status && endpointDetail == visibleDetail) return
+        val clearNonRetryError = (status == EndpointStatus.Unavailable || status == EndpointStatus.Checking) &&
+            !hasPendingRetry() && errorMessage != null
+        if (endpointStatus == status && endpointDetail == visibleDetail && !clearNonRetryError) return
+        if (clearNonRetryError) {
+            errorMessage = null
+            errorStatusRes = R.string.keyboard_error
+        }
         endpointStatus = status
         endpointDetail = visibleDetail
         render()
@@ -223,12 +231,6 @@ class WhisperKeyboard {
         errorStatusRes = R.string.keyboard_error
         setKeyboardStatus(KeyboardStatus.Recording)
         onStartRecording()
-    }
-
-    fun tryCancelRecording() {
-        if (keyboardStatus != KeyboardStatus.Recording) return
-        setKeyboardStatus(KeyboardStatus.Idle)
-        onCancelRecording()
     }
 
     fun tryStartTranscribing(attachToEnd: String) {
@@ -282,7 +284,7 @@ class WhisperKeyboard {
             else -> endpointStatus.labelRes
         }
         val hint = when {
-            sensitiveInput -> context.getString(R.string.keyboard_sensitive_hint)
+            sensitiveInput -> context.getString(sensitiveHintRes)
             recording -> context.getString(R.string.keyboard_recording_hint)
             transcribing -> transcribingHint ?: context.getString(R.string.keyboard_transcribing_hint)
             pendingRetry -> context.getString(R.string.keyboard_retry_hint, formatRetryDetail(errorMessage.orEmpty()))
@@ -291,7 +293,7 @@ class WhisperKeyboard {
                 ?: context.getString(R.string.endpoint_unavailable_hint)
             endpointStatus == EndpointStatus.Unverified || endpointStatus == EndpointStatus.UnverifiedFallback ->
                 context.getString(R.string.endpoint_unverified_hint)
-            endpointStatus == EndpointStatus.Checking -> context.getString(R.string.testing_connection)
+            endpointStatus == EndpointStatus.Checking -> context.getString(R.string.keyboard_checking_hint)
             else -> context.getString(R.string.keyboard_ready_hint)
         }
         labelStatus?.setText(status)

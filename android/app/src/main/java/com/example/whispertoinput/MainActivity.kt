@@ -98,11 +98,19 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         configureTopBar(findViewById(R.id.settings_top_bar))
         val root = findViewById<View>(R.id.settings_root)
+        val bottomBar = findViewById<View>(R.id.settings_bottom_bar)
+        val bottomBarPaddingBottom = bottomBar.paddingBottom
         root.fitsSystemWindows = false
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            view.setPadding(bars.left, bars.top, bars.right, 0)
+            bottomBar.setPadding(
+                bottomBar.paddingLeft,
+                bottomBar.paddingTop,
+                bottomBar.paddingRight,
+                bottomBarPaddingBottom + maxOf(bars.bottom, ime.bottom),
+            )
             insets
         }
         ViewCompat.requestApplyInsets(root)
@@ -134,6 +142,10 @@ class MainActivity : AppCompatActivity() {
         listOf(endpoint, fallbackEndpoint).forEach { field ->
             field.setHorizontallyScrolling(false)
             field.maxLines = 3
+        }
+        listOf(model, fallbackModel).forEach { field ->
+            field.setHorizontallyScrolling(false)
+            field.maxLines = 2
         }
         listOf(apiKey, fallbackApiKey).forEach { field ->
             field.isSaveEnabled = false

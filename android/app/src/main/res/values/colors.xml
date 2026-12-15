@@ -13,8 +13,5 @@
     <color name="app_divider">#DCE6E3</color>
     <color name="app_error">#BA1A1A</color>
     <color name="app_ripple">#26006A64</color>
-    <color name="dark_gray">@color/app_on_surface_variant</color>
-    <color name="theme_light_grey">@color/app_background</color>
-    <color name="theme_rich_black">@color/app_on_surface</color>
     <color name="endpoint_refresh_background">#757575</color>
 </resources>

@@ -22,23 +22,39 @@ package com.example.whispertoinput
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 
+internal enum class DictationBlockReason {
+    Password,
+    Private,
+    Unsupported,
+}
+
 /** Pure bit-mask policy: no editor text is inspected and no Android objects are instantiated. */
 internal object EditorPolicy {
-    fun isSensitive(inputType: Int, imeOptions: Int): Boolean {
-        if (imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
+    fun blockReason(inputType: Int, imeOptions: Int): DictationBlockReason? {
         val inputClass = inputType and InputType.TYPE_MASK_CLASS
         val variation = inputType and InputType.TYPE_MASK_VARIATION
-        return when (inputClass) {
+        val isPassword = when (inputClass) {
             InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
                 variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
                 variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
             InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
             else -> false
         }
+        return when {
+            isPassword -> DictationBlockReason.Password
+            imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0 -> DictationBlockReason.Private
+            inputType == InputType.TYPE_NULL -> DictationBlockReason.Unsupported
+            else -> null
+        }
+    }
+
+    fun isSensitive(inputType: Int, imeOptions: Int): Boolean {
+        val reason = blockReason(inputType, imeOptions)
+        return reason == DictationBlockReason.Password || reason == DictationBlockReason.Private
     }
 
     fun allowsDictation(inputType: Int, imeOptions: Int): Boolean =
-        inputType != InputType.TYPE_NULL && !isSensitive(inputType, imeOptions)
+        blockReason(inputType, imeOptions) == null
 
     /** Only an explicit idle Enter press may use this action; dictation never invokes it. */
     fun enterAction(imeOptions: Int, actionId: Int = 0, hasActionLabel: Boolean = false): Int? {

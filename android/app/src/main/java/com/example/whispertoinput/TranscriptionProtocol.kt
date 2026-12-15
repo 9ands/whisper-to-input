@@ -4,10 +4,8 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.io.File
 
 object TranscriptionProtocol {
     const val MAX_RESPONSE_BYTES = 1024 * 1024
@@ -33,17 +31,6 @@ object TranscriptionProtocol {
         if (error != null) {
             throw TranscriptionException(error.reason.defaultMessage)
         }
-    }
-
-    fun buildRequest(settings: AppSettings, audio: File, mediaType: String): Request {
-        validateSettings(settings)
-        if (!audio.isFile || !audio.canRead() || audio.length() == 0L) {
-            throw TranscriptionException("The recording is missing or empty. Record audio and try again.")
-        }
-        if (audio.length() > MAX_AUDIO_BYTES) {
-            throw TranscriptionException("The recording exceeds the 25 MiB upload limit. Use a shorter recording.")
-        }
-        return buildRequest(settings, audio.asRequestBody(recordingType(mediaType)))
     }
 
     fun buildRequest(settings: AppSettings, audio: ByteArray, mediaType: String): Request {

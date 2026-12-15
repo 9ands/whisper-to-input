@@ -141,12 +141,14 @@ class WhisperInputService : InputMethodService() {
         networkCallbackRegistered = true
         serviceScope.launch {
             repository.changes.drop(1).collect {
-                val session = activeSession
-                if (session != null && isCurrentDictationTarget(session)) {
+                val session = activeSession ?: return@collect
+                if (isCurrentDictationTarget(session)) {
                     session.state.markEndpointChange()
                     if (!session.state.dictationActive) {
                         checkEndpointsOnce(session)
                     }
+                } else if (isCurrentTarget(session)) {
+                    syncShowShiftEnter(session)
                 }
             }
         }
@@ -173,7 +175,7 @@ class WhisperInputService : InputMethodService() {
                 session?.state?.suffix = ""
                 session?.state?.dictationActive = false
                 if (session != null && isCurrentTarget(session)) {
-                    showError("Recording failed. Please try again.")
+                    showError("Recording failed. Please try again.", R.string.keyboard_recording_error)
                     if (session.state.needsEndpointProbe) {
                         checkEndpointsOnce(session)
                     }
@@ -258,12 +260,32 @@ class WhisperInputService : InputMethodService() {
             initialUserInteracted = !allowAutoRecord,
         )
         activeSession = session
-        val allowed = EditorPolicy.allowsDictation(session.inputType, session.imeOptions)
-        whisperKeyboard.setSensitiveInput(!allowed)
+        val blockReason = EditorPolicy.blockReason(session.inputType, session.imeOptions)
+        val allowed = blockReason == null
+        whisperKeyboard.setSensitiveInput(!allowed, blockReason.hintRes())
         whisperKeyboard.reset()
         whisperKeyboard.setEndpointStatus(EndpointStatus.Checking)
-        if (!allowed) return
+        if (!allowed) {
+            syncShowShiftEnter(session)
+            return
+        }
         checkEndpointsOnce(session)
+    }
+
+    private fun syncShowShiftEnter(session: EditorSession) {
+        settingsJob?.cancel()
+        settingsJob = serviceScope.launch {
+            val showShiftEnter = try {
+                repository.load().showShiftEnter
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (isCurrentTarget(session)) {
+                whisperKeyboard.setShowShiftEnter(showShiftEnter)
+            }
+        }
     }
 
     private fun onRefreshEndpoints() {
@@ -386,7 +408,7 @@ class WhisperInputService : InputMethodService() {
     private fun onStartRecording() {
         val session = activeSession
         if (session == null || !isCurrentDictationTarget(session)) {
-            showError("Dictation is unavailable in this field.")
+            showError("Dictation is unavailable in this field.", R.string.keyboard_sensitive)
             return
         }
         session.state.userInteracted = true
@@ -419,7 +441,7 @@ class WhisperInputService : InputMethodService() {
         session.recordingFile = recorder.start()
         if (session.recordingFile == null) {
             session.state.dictationActive = false
-            showError("Unable to start the microphone. Please try again.")
+            showError("Unable to start the microphone. Please try again.", R.string.keyboard_recording_error)
             if (session.state.needsEndpointProbe) {
                 checkEndpointsOnce(session)
             }
@@ -439,7 +461,7 @@ class WhisperInputService : InputMethodService() {
         val session = activeSession
         if (session == null || !isCurrentDictationTarget(session)) {
             discardAudio()
-            showError("Dictation is unavailable in this field.")
+            showError("Dictation is unavailable in this field.", R.string.keyboard_sensitive)
             return
         }
         session.state.userInteracted = true
@@ -491,7 +513,7 @@ class WhisperInputService : InputMethodService() {
                 session.state.transcribing = false
                 session.state.dictationActive = false
                 session.state.suffix = ""
-                showError("No usable audio was recorded. Please record again.")
+                showError("No usable audio was recorded. Please record again.", R.string.keyboard_recording_error)
                 if (session.state.needsEndpointProbe) {
                     checkEndpointsOnce(session)
                 }
@@ -521,9 +543,6 @@ class WhisperInputService : InputMethodService() {
                     { text, usedAlternative ->
                         serviceScope.launch result@{
                             if (!ownsRequest(session, request, audio)) return@result
-                            // The transcriber emits callback(null, false) before its error callback; let
-                            // that error path finish the request instead of treating it as empty speech.
-                            if (text == null) return@result
                             val committed = EditorOperations.commitTranscription(session.connection, text)
                             if (committed) {
                                 session.audio = null
@@ -772,3 +791,9 @@ private fun LinkProperties.toSnapshot(): NetworkLinkSnapshot = NetworkLinkSnapsh
     dnsServers = dnsServers.mapNotNullTo(mutableSetOf()) { it.hostAddress },
     domains = domains,
 )
+
+private fun DictationBlockReason?.hintRes(): Int = when (this) {
+    DictationBlockReason.Password -> R.string.keyboard_sensitive_password_hint
+    DictationBlockReason.Private -> R.string.keyboard_sensitive_private_hint
+    DictationBlockReason.Unsupported, null -> R.string.keyboard_sensitive_hint
+}

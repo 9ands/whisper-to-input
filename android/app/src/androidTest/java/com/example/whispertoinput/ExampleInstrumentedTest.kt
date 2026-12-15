@@ -23,6 +23,10 @@ import android.widget.ImageButton
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -283,6 +287,8 @@ class ExampleInstrumentedTest {
                 val status = view.findViewById<TextView>(R.id.label_status)
                 val hint = view.findViewById<TextView>(R.id.label_hint)
                 assertEquals(activity.getString(R.string.testing_connection), status.text.toString())
+                assertEquals(activity.getString(R.string.keyboard_checking_hint), hint.text.toString())
+                assertNotEquals(status.text.toString(), hint.text.toString())
                 keyboard.setEndpointStatus(EndpointStatus.Unavailable)
                 assertEquals(activity.getString(R.string.endpoint_unavailable), status.text.toString())
                 val readyHeight = run {
@@ -291,6 +297,8 @@ class ExampleInstrumentedTest {
                 }
 
                 keyboard.setEndpointStatus(EndpointStatus.Checking)
+                assertEquals(activity.getString(R.string.testing_connection), status.text.toString())
+                assertEquals(activity.getString(R.string.keyboard_checking_hint), hint.text.toString())
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
 
                 keyboard.setEndpointStatus(EndpointStatus.Unavailable)
@@ -345,10 +353,46 @@ class ExampleInstrumentedTest {
                 assertEquals("Could not reach the server.", hint.text.toString())
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
 
+                // Non-retry errors must not mask subsequent Unavailable or Checking states,
+                // nor resurface once endpoints recover to Ready.
+                keyboard.showError("Recording failed. Please try again.", R.string.keyboard_recording_error)
+                assertEquals(activity.getString(R.string.keyboard_recording_error), status.text.toString())
+                keyboard.setEndpointStatus(EndpointStatus.Unavailable, "Cannot reach the server.")
+                assertEquals(activity.getString(R.string.endpoint_unavailable), status.text.toString())
+                assertEquals("Cannot reach the server.", hint.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                // Even when already Unavailable with the same detail, re-reporting Unavailable clears non-retry errors.
+                keyboard.showError(
+                    activity.getString(R.string.settings_open_failed_hint),
+                    R.string.settings_open_failed,
+                )
+                assertEquals(activity.getString(R.string.settings_open_failed), status.text.toString())
+                keyboard.setEndpointStatus(EndpointStatus.Unavailable, "Cannot reach the server.")
+                assertEquals(activity.getString(R.string.endpoint_unavailable), status.text.toString())
+                assertEquals("Cannot reach the server.", hint.text.toString())
+
+                keyboard.showError("Recording failed. Please try again.", R.string.keyboard_recording_error)
+                keyboard.setEndpointStatus(EndpointStatus.Checking)
+                assertEquals(activity.getString(R.string.testing_connection), status.text.toString())
+                assertEquals(activity.getString(R.string.keyboard_checking_hint), hint.text.toString())
+                keyboard.setEndpointStatus(EndpointStatus.ReadyFallback)
+                assertEquals(activity.getString(R.string.keyboard_ready_fallback), status.text.toString())
+                assertEquals(activity.getString(R.string.keyboard_ready_hint), hint.text.toString())
+
                 retained = true
                 keyboard.showError("Could not reach the server.")
                 assertEquals("Tap retry or cancel · could not reach the server.", hint.text.toString())
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                // Pending retries keep their error status/hint even when endpoints go Unavailable or Checking.
+                keyboard.setEndpointStatus(EndpointStatus.Unavailable, "Cannot reach the server.")
+                assertEquals(activity.getString(R.string.keyboard_error), status.text.toString())
+                assertEquals("Tap retry or cancel · could not reach the server.", hint.text.toString())
+                keyboard.setEndpointStatus(EndpointStatus.Checking)
+                assertEquals(activity.getString(R.string.keyboard_error), status.text.toString())
+                assertEquals("Tap retry or cancel · could not reach the server.", hint.text.toString())
+                keyboard.setEndpointStatus(EndpointStatus.ReadyFallback)
 
                 keyboard.showError(
                     "The server rejected authentication. Check the API key and permissions, then save settings again.",
@@ -388,6 +432,14 @@ class ExampleInstrumentedTest {
                 )
                 assertEquals(activity.getString(R.string.microphone_needed), status.text.toString())
                 assertEquals(activity.getString(R.string.keyboard_mic_permission_hint), hint.text.toString())
+                assertTrue(mic.isEnabled)
+                assertEquals(View.INVISIBLE, cancel.visibility)
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                // Non-retry recording errors use a recording-specific status without shifting height.
+                keyboard.showError("Recording failed. Please try again.", R.string.keyboard_recording_error)
+                assertEquals(activity.getString(R.string.keyboard_recording_error), status.text.toString())
+                assertEquals("Recording failed. Please try again.", hint.text.toString())
                 assertTrue(mic.isEnabled)
                 assertEquals(View.INVISIBLE, cancel.visibility)
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
@@ -478,6 +530,15 @@ class ExampleInstrumentedTest {
                     assertEquals(0, refreshes)
                 }
 
+                // Specific password and private sensitive hints keep the disabled mic state and reset cleanly.
+                keyboard.setSensitiveInput(true, R.string.keyboard_sensitive_password_hint)
+                assertSensitiveMicState(activity, view, R.string.keyboard_sensitive_password_hint)
+                keyboard.setSensitiveInput(true, R.string.keyboard_sensitive_private_hint)
+                assertSensitiveMicState(activity, view, R.string.keyboard_sensitive_private_hint)
+                keyboard.setSensitiveInput(false)
+                keyboard.setSensitiveInput(true)
+                assertSensitiveMicState(activity, view)
+
                 // Leaving sensitive mode later must not leak a suppressed error from sensitive state.
                 keyboard.setSensitiveInput(false)
                 keyboard.setEndpointStatus(EndpointStatus.Ready)
@@ -499,7 +560,11 @@ class ExampleInstrumentedTest {
         }
     }
 
-    private fun assertSensitiveMicState(activity: MainActivity, view: View) {
+    private fun assertSensitiveMicState(
+        activity: MainActivity,
+        view: View,
+        expectedHintRes: Int = R.string.keyboard_sensitive_hint,
+    ) {
         val mic = view.findViewById<ImageButton>(R.id.btn_mic)
         val cancel = view.findViewById<View>(R.id.btn_cancel)
         val waiting = view.findViewById<View>(R.id.pb_waiting_icon)
@@ -515,7 +580,7 @@ class ExampleInstrumentedTest {
         assertEquals(ContextCompat.getColor(activity, R.color.app_primary), mic.backgroundTintList?.defaultColor)
         assertEquals(activity.getString(R.string.keyboard_sensitive), mic.contentDescription)
         assertEquals(activity.getString(R.string.keyboard_sensitive), statusLabel.text.toString())
-        assertEquals(activity.getString(R.string.keyboard_sensitive_hint), hintLabel.text.toString())
+        assertEquals(activity.getString(expectedHintRes), hintLabel.text.toString())
         assertEquals(View.INVISIBLE, cancel.visibility)
         assertEquals(View.GONE, waiting.visibility)
         assertEquals(View.INVISIBLE, amplitudeRing.visibility)
@@ -1347,15 +1412,20 @@ class ExampleInstrumentedTest {
                     capture(content, outputDir, "settings-scrolled-$label")
 
                     val originalRoot = activity.findViewById<View>(R.id.settings_root)
+                    val originalBottomBar = activity.findViewById<View>(R.id.settings_bottom_bar)
                     val contentWidth = content.width
                     val contentHeight = content.height
                     val padLeft = originalRoot.paddingLeft
                     val padTop = originalRoot.paddingTop
                     val padRight = originalRoot.paddingRight
                     val padBottom = originalRoot.paddingBottom
+                    val bottomBarPadBottom = originalBottomBar.paddingBottom
                     val scaledRoot = inflaterForFontScale(activity, 2.0f).inflate(R.layout.activity_main, null, false)
                     MainActivity.configureTopBar(scaledRoot.findViewById(R.id.settings_top_bar))
                     scaledRoot.setPadding(padLeft, padTop, padRight, padBottom)
+                    scaledRoot.findViewById<View>(R.id.settings_bottom_bar).apply {
+                        setPadding(paddingLeft, paddingTop, paddingRight, bottomBarPadBottom)
+                    }
                     scaledRoot.findViewById<EditText>(R.id.field_endpoint).setText("https://openrouter.ai/api/v1/audio/transcriptions")
                     scaledRoot.findViewById<EditText>(R.id.field_model).setText("openai/whisper-1")
                     scaledRoot.findViewById<EditText>(R.id.field_api_key).setText("instrumentation-only-openrouter-key")
@@ -1540,6 +1610,237 @@ class ExampleInstrumentedTest {
         shell("mkdir -p /sdcard/whisper-verification")
         shell("cp ${target.absolutePath} $exported")
         assertEquals("Screenshot copy failed", exported, shell("ls $exported").trim())
+    }
+
+    @Test fun endpointRefreshButtonMeetsContrastInLightAndDarkModes() {
+        try {
+            for ((mode, label) in listOf(
+                AppCompatDelegate.MODE_NIGHT_NO to "light",
+                AppCompatDelegate.MODE_NIGHT_YES to "dark",
+            )) {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    AppCompatDelegate.setDefaultNightMode(mode)
+                }
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        val onPrimary = ContextCompat.getColor(activity, R.color.app_on_primary)
+                        val refreshBg = ContextCompat.getColor(activity, R.color.endpoint_refresh_background)
+                        val background = ContextCompat.getColor(activity, R.color.app_background)
+                        val iconContrast = ColorUtils.calculateContrast(onPrimary, refreshBg)
+                        val surfaceContrast = ColorUtils.calculateContrast(refreshBg, background)
+                        assertTrue(
+                            "Expected >= 4.5:1 icon contrast on btn_mic in $label mode, got $iconContrast",
+                            iconContrast >= 4.5,
+                        )
+                        assertTrue(
+                            "Expected >= 3.0:1 button/background contrast in $label mode, got $surfaceContrast",
+                            surfaceContrast >= 3.0,
+                        )
+
+                        val keyboard = WhisperKeyboard()
+                        val view = keyboard.setup(
+                            activity.layoutInflater,
+                            {}, {}, {}, {}, {}, {}, {}, {}, {},
+                            { false },
+                        )
+                        val mic = view.findViewById<ImageButton>(R.id.btn_mic)
+                        keyboard.setEndpointStatus(EndpointStatus.Checking)
+                        assertEquals(refreshBg, mic.backgroundTintList?.defaultColor)
+                        keyboard.setEndpointStatus(EndpointStatus.Unavailable)
+                        assertEquals(refreshBg, mic.backgroundTintList?.defaultColor)
+                    }
+                }
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+            }
+        }
+    }
+
+    @Test fun modelFieldsWrapToTwoLinesAndBottomBarHandlesEdgeToEdgeAndImeInsets() {
+        val originalRepoFactory = MainActivity.repositoryFactory
+        val originalAvailabilityFactory = MainActivity.availabilityFactory
+        val blankRepository = SettingsRepository(
+            InMemoryPreferencesStore(),
+            InMemoryCredentialStore(),
+            InMemoryCredentialStore(),
+        )
+        MainActivity.repositoryFactory = { blankRepository }
+        MainActivity.availabilityFactory = { EndpointAvailability { ProbeResult.InvalidEndpoint } }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                assertTrue(
+                    "Settings form did not become enabled",
+                    awaitCondition(10_000L) {
+                        var enabled = false
+                        scenario.onActivity { activity ->
+                            enabled = activity.findViewById<EditText>(R.id.field_endpoint).isEnabled
+                        }
+                        enabled
+                    },
+                )
+                scenario.onActivity { activity ->
+                    val root = activity.findViewById<View>(R.id.settings_root)
+                    val bottomBar = activity.findViewById<View>(R.id.settings_bottom_bar)
+                    val modelField = activity.findViewById<EditText>(R.id.field_model)
+                    val fallbackModelField = activity.findViewById<EditText>(R.id.field_fallback_model)
+                    val longModelId = "organization-namespace/very-long-whisper-transcription-model-identifier-v3-turbo"
+                    modelField.setText(longModelId)
+                    fallbackModelField.setText(longModelId)
+
+                    fun measureRoot() {
+                        root.measure(
+                            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(2280, View.MeasureSpec.EXACTLY),
+                        )
+                        root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                    }
+
+                    // Establish baseline bottom-bar padding with zero bottom insets.
+                    ViewCompat.dispatchApplyWindowInsets(
+                        root,
+                        WindowInsetsCompat.Builder()
+                            .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(0, 48, 0, 0))
+                            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 0))
+                            .build(),
+                    )
+                    val baseBottomPadding = bottomBar.paddingBottom
+                    assertEquals(0, root.paddingBottom)
+
+                    // Apply navigation bar insets: bottom bar extends flush to the bottom edge.
+                    val navInsets = WindowInsetsCompat.Builder()
+                        .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(12, 48, 16, 96))
+                        .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 0))
+                        .build()
+                    ViewCompat.dispatchApplyWindowInsets(root, navInsets)
+                    assertEquals(12, root.paddingLeft)
+                    assertEquals(48, root.paddingTop)
+                    assertEquals(16, root.paddingRight)
+                    assertEquals(0, root.paddingBottom)
+                    assertEquals(baseBottomPadding + 96, bottomBar.paddingBottom)
+
+                    // Repeated inset dispatch must be idempotent (no padding accumulation).
+                    ViewCompat.dispatchApplyWindowInsets(root, navInsets)
+                    assertEquals(baseBottomPadding + 96, bottomBar.paddingBottom)
+                    measureRoot()
+                    assertEquals(root.height, bottomBar.bottom)
+
+                    // IME insets larger than navigation bar pad bottom bar without leaving a root strip.
+                    val imeInsets = WindowInsetsCompat.Builder()
+                        .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(0, 48, 0, 96))
+                        .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 640))
+                        .build()
+                    ViewCompat.dispatchApplyWindowInsets(root, imeInsets)
+                    assertEquals(0, root.paddingBottom)
+                    assertEquals(baseBottomPadding + 640, bottomBar.paddingBottom)
+                    measureRoot()
+                    assertEquals(root.height, bottomBar.bottom)
+
+                    // Closing the IME restores nav-bar-only bottom padding.
+                    ViewCompat.dispatchApplyWindowInsets(root, navInsets)
+                    assertEquals(0, root.paddingBottom)
+                    assertEquals(baseBottomPadding + 96, bottomBar.paddingBottom)
+
+                    assertEquals(2, modelField.maxLines)
+                    assertEquals(2, fallbackModelField.maxLines)
+                    assertTrue(
+                        "Expected field_model to wrap onto multiple lines, got ${modelField.lineCount}",
+                        modelField.lineCount >= 2,
+                    )
+                    assertTrue(
+                        "Expected field_fallback_model to wrap onto multiple lines, got ${fallbackModelField.lineCount}",
+                        fallbackModelField.lineCount >= 2,
+                    )
+                }
+            }
+        } finally {
+            MainActivity.repositoryFactory = originalRepoFactory
+            MainActivity.availabilityFactory = originalAvailabilityFactory
+        }
+    }
+
+    @Test fun actualInputMethodSyncsShiftEnterWhenOpeningDirectlyOnSensitiveField() {
+        val repository = SettingsRepository.get(context)
+        runBlocking {
+            repository.save(
+                AppSettings(
+                    model = "openai/whisper-1",
+                    endpoint = "https://openrouter.ai/api/v1/audio/transcriptions",
+                    apiKey = "instrumentation-only-openrouter-key",
+                    showShiftEnter = true,
+                ),
+            )
+        }
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val serviceInfo = requireNotNull(automation.serviceInfo)
+        serviceInfo.flags = serviceInfo.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+            android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = serviceInfo
+        val previous = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD)
+        val ime = "${context.packageName}/com.example.whispertoinput.WhisperInputService"
+        try {
+            shell("ime enable $ime")
+            shell("ime set $ime")
+            assertEquals(
+                "Test keyboard was not selected",
+                ime,
+                android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD),
+            )
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                assertTrue(
+                    "Settings window did not become ready",
+                    awaitCondition(10_000L) {
+                        var ready = false
+                        scenario.onActivity { activity ->
+                            ready = activity.hasWindowFocus() && activity.findViewById<EditText>(R.id.field_api_key).isEnabled
+                        }
+                        ready
+                    },
+                )
+                // Open the IME directly on the password field before focusing any ordinary editor.
+                scenario.onActivity { activity ->
+                    val field = activity.findViewById<EditText>(R.id.field_api_key)
+                    field.requestFocus()
+                    (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                        .showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
+                assertTrue("Actual IME microphone did not block password field", awaitMicEnabled(false))
+                assertTrue(
+                    "Expected Shift+Enter button to be synced visible on a directly opened sensitive field",
+                    awaitCondition(10_000L) {
+                        imeWindowRoots().any { root ->
+                            val shift = findImeNode(root, ":id/btn_shift_enter")
+                            val hint = findImeNode(root, ":id/label_hint")
+                            shift?.isVisibleToUser == true &&
+                                hint?.text?.toString() == context.getString(R.string.keyboard_sensitive_password_hint)
+                        }
+                    },
+                )
+            }
+        } finally {
+            if (!previous.isNullOrBlank()) shell("ime set $previous")
+            shell("ime disable $ime")
+            runBlocking { repository.save(dummyOpenRouterSettings) }
+        }
+    }
+
+    private fun imeWindowRoots(): List<android.view.accessibility.AccessibilityNodeInfo> =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.windows
+            .filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            .mapNotNull { it.root }
+
+    private fun findImeNode(
+        node: android.view.accessibility.AccessibilityNodeInfo,
+        idSuffix: String,
+    ): android.view.accessibility.AccessibilityNodeInfo? {
+        if (node.viewIdResourceName?.endsWith(idSuffix) == true) return node
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            val found = findImeNode(child, idSuffix)
+            if (found != null) return found
+        }
+        return null
     }
 
     @Test fun actualInputMethodStartsAndBlocksPasswordField() {

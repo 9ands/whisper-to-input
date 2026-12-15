@@ -19,7 +19,6 @@ import kotlinx.coroutines.withContext
 
 // The sole DataStore delegate: services and UI must not create another settings store.
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
-val SPEECH_TO_TEXT_BACKEND = stringPreferencesKey("speech-to-text-backend")
 val FALLBACK_MODEL = stringPreferencesKey("fallback-model")
 val FALLBACK_LANGUAGE_CODE = stringPreferencesKey("fallback-language-code")
 val FALLBACK_ENDPOINT = stringPreferencesKey("fallback-endpoint")
@@ -32,7 +31,6 @@ val AUTO_RECORDING_START = booleanPreferencesKey("is-auto-recording-start")
 val AUTO_SWITCH_BACK = booleanPreferencesKey("auto-switch-back")
 val ADD_TRAILING_SPACE = booleanPreferencesKey("add-trailing-space")
 val SHOW_SHIFT_ENTER = booleanPreferencesKey("show-shift-enter")
-val POSTPROCESSING = stringPreferencesKey("postprocessing")
 val ALLOW_INSECURE = booleanPreferencesKey("allow-insecure-http")
 private val LEGACY_ALLOW_INSECURE = booleanPreferencesKey("allow-insecure-gx10")
 

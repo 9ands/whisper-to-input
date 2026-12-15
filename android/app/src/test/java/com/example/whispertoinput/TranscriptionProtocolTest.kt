@@ -3,15 +3,11 @@ package com.example.whispertoinput
 import okhttp3.MultipartBody
 import okio.Buffer
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 class TranscriptionProtocolTest {
-    @get:Rule val temporary = TemporaryFolder()
-
     private fun request(settings: AppSettings = AppSettings(model = "whisper-1", endpoint = "http://gx10:8020/v1/audio/transcriptions", allowInsecure = true)) = TranscriptionProtocol.buildRequest(
-        settings, temporary.newFile().apply { writeBytes(byteArrayOf(1, 2, 3)) }, "audio/mp4"
+        settings, byteArrayOf(1, 2, 3), "audio/mp4"
     )
 
     @Test fun unconfiguredSettingsCannotUpload() {
@@ -113,13 +109,13 @@ class TranscriptionProtocolTest {
     }
 
     @Test fun invalidRecordingAndModelAreRejectedBeforeNetworking() {
-        val empty = temporary.newFile()
+        val validSettings = AppSettings(model = "whisper-1", endpoint = "http://gx10:8020/v1/audio/transcriptions", allowInsecure = true)
         assertThrows(TranscriptionException::class.java) {
-            TranscriptionProtocol.buildRequest(AppSettings(model = "whisper-1", endpoint = "http://gx10:8020/v1/audio/transcriptions", allowInsecure = true), empty, "audio/mp4")
+            TranscriptionProtocol.buildRequest(validSettings, ByteArray(0), "audio/mp4")
         }
         assertThrows(TranscriptionException::class.java) { request(AppSettings(endpoint = "https://example.test/transcribe", model = "")) }
         assertThrows(TranscriptionException::class.java) {
-            TranscriptionProtocol.buildRequest(AppSettings(model = "whisper-1", endpoint = "http://gx10:8020/v1/audio/transcriptions", allowInsecure = true), empty.apply { writeText("audio") }, "text/plain")
+            TranscriptionProtocol.buildRequest(validSettings, "audio".toByteArray(), "text/plain")
         }
     }
 

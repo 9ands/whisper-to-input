@@ -43,7 +43,7 @@ class WhisperTranscriber {
         audio: ByteArray,
         mediaType: String,
         attachToEnd: String,
-        callback: (String?, Boolean) -> Unit,
+        callback: (String, Boolean) -> Unit,
         exceptionCallback: (String) -> Unit,
         alternative: AppSettings? = null,
         onAttempt: (TranscriptionAttemptState) -> Unit = {},
@@ -83,8 +83,6 @@ class WhisperTranscriber {
                     coroutineContext.ensureActive()
                     val message = if (e is TranscriptionException) e.message!!
                         else "Transcription failed. Check your settings and try again."
-                    callback(null, false)
-                    coroutineContext.ensureActive()
                     exceptionCallback(message)
                     return@launch
                 }
@@ -112,6 +110,4 @@ class WhisperTranscriber {
         currentTranscriptionJob = null
         scope.cancel()
     }
-
-    fun destroy() = close()
 }

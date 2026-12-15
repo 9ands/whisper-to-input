@@ -3,15 +3,8 @@ package com.example.whispertoinput
 
 import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
-import java.io.File
 
 internal object EditorOperations {
-    fun commitTranscription(connection: InputConnection, text: String, audio: File): Boolean {
-        val committed = commitTranscription(connection, text)
-        if (committed) audio.delete()
-        return committed
-    }
-
     fun commitTranscription(connection: InputConnection, text: String): Boolean =
         text.isNotBlank() && runCatching { connection.commitText(text, 1) }.getOrDefault(false)
 

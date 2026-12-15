@@ -14,9 +14,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import java.net.InetAddress
 import java.net.Proxy
 import java.util.concurrent.CountDownLatch
@@ -24,7 +22,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 class TranscriptionClientTest {
-    @get:Rule val temporary = TemporaryFolder()
     private lateinit var server: MockWebServer
     private val networkClients = mutableListOf<OkHttpClient>()
 
@@ -46,7 +43,7 @@ class TranscriptionClientTest {
 
     private fun settings() = AppSettings(model = "whisper-1", endpoint = server.url("/v1/audio/transcriptions?tenant=test")
         .newBuilder().host("gx10").build().toString(), language = "en", allowInsecure = true)
-    private fun audio() = temporary.newFile().apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+    private fun audio() = byteArrayOf(1, 2, 3, 4)
 
     @Test fun wireRequestHasCorrectMultipartBoundaryAndNoAccidentalQuery() = runBlocking {
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("{\"text\":\"hello world\"}"))
@@ -117,6 +114,7 @@ class TranscriptionClientTest {
 
     @Test fun httpErrorIsSanitizedAndRecordingRemainsForRetry() = runBlocking {
         val recording = audio()
+        val original = recording.copyOf()
         server.enqueue(MockResponse().setResponseCode(500).setBody("private traceback unit-test-token".repeat(1000)))
         try {
             TranscriptionClient(httpClient()).transcribe(settings(), recording, "audio/mp4")
@@ -124,7 +122,7 @@ class TranscriptionClientTest {
         } catch (e: TranscriptionException) {
             assertFalse(e.message!!.contains("private traceback"))
             assertFalse(e.message!!.contains("unit-test-token"))
-            assertTrue(recording.exists())
+            assertArrayEquals(original, recording)
         }
     }
 
@@ -299,12 +297,13 @@ class TranscriptionClientTest {
             override fun callStart(value: Call) { call.set(value); started.countDown() }
         }).build().also { networkClients += it }
         val recording = audio()
+        val original = recording.copyOf()
         val task = async(Dispatchers.IO) { TranscriptionClient(client).transcribe(settings(), recording, "audio/mp4") }
         assertTrue(started.await(2, TimeUnit.SECONDS))
         assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
         task.cancel()
         try { task.await(); fail("Cancellation must propagate") } catch (_: CancellationException) { }
         assertTrue(call.get().isCanceled())
-        assertTrue(recording.exists())
+        assertArrayEquals(original, recording)
     }
 }

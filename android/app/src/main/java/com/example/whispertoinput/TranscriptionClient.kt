@@ -9,7 +9,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.Request
 import okio.Buffer
-import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
@@ -33,10 +32,6 @@ class TranscriptionClient internal constructor(
 ) {
     init {
         require(!client.followRedirects && !client.followSslRedirects) { "Redirects must be disabled." }
-    }
-
-    suspend fun transcribe(settings: AppSettings, audio: File, mediaType: String): String {
-        return transcribe(TranscriptionProtocol.buildRequest(settings, audio, mediaType))
     }
 
     suspend fun transcribe(settings: AppSettings, audio: ByteArray, mediaType: String): String =

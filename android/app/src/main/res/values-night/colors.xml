@@ -13,4 +13,5 @@
     <color name="app_divider">#2D3D38</color>
     <color name="app_error">#FFB4AB</color>
     <color name="app_ripple">#2675D9CC</color>
+    <color name="endpoint_refresh_background">#A3B2AD</color>
 </resources>
