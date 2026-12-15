@@ -12,31 +12,26 @@ import java.io.File
 object TranscriptionProtocol {
     const val MAX_RESPONSE_BYTES = 1024 * 1024
     const val MAX_AUDIO_BYTES = 25L * 1024 * 1024
-    private val LANGUAGE_CODE_PATTERN = Regex("[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?")
+    internal const val MAX_MODEL_LENGTH = 4096
+    private val LANGUAGE_CODE_PATTERN =
+        Regex("[a-zA-Z]{2,3}(-[a-zA-Z]{4})?(-([a-zA-Z]{2}|[0-9]{3}))?")
+
+    fun isValidModel(model: String): Boolean =
+        model.isNotBlank() && model.length <= MAX_MODEL_LENGTH && model.none { it.isISOControl() }
 
     fun isValidOptionalLanguage(language: String): Boolean =
         language.isEmpty() || language.matches(LANGUAGE_CODE_PATTERN)
 
     fun isSupportedModelLanguage(model: String, language: String): Boolean =
-        model != AppSettings.ENGLISH_ONLY_MODEL || language.isEmpty() || language == "en"
+        model != AppSettings.ENGLISH_ONLY_MODEL ||
+            language.isEmpty() ||
+            (isValidOptionalLanguage(language) &&
+                language.substringBefore('-').equals("en", ignoreCase = true))
 
     fun validateSettings(settings: AppSettings) {
-        EndpointPolicy.validate(settings)
-        if (settings.fallbackEndpoint.isNotBlank()) {
-            validateSettings(settings.copy(
-                endpoint = settings.fallbackEndpoint, apiKey = settings.fallbackApiKey,
-                model = settings.fallbackModel, language = settings.fallbackLanguage,
-                fallbackEndpoint = "", fallbackApiKey = ""
-            ))
-        } else if (settings.fallbackApiKey.isNotEmpty()) {
-            throw TranscriptionException("Enter a fallback endpoint or remove its API key.")
-        }
-        if (settings.model.isBlank() || settings.model.length > 4096 ||
-            settings.model.any { it.isISOControl() }) {
-            throw TranscriptionException("Enter a non-empty transcription model.")
-        }
-        if (settings.language.length > 64 || settings.language.any { it.isISOControl() }) {
-            throw TranscriptionException("Enter a valid language code, or leave language blank for detection.")
+        val error = SettingsValidator.validate(settings)
+        if (error != null) {
+            throw TranscriptionException(error.reason.defaultMessage)
         }
     }
 

@@ -929,6 +929,138 @@ class ExampleInstrumentedTest {
         }
     }
 
+    @Test fun settingsFormValidationTargetsExpectedFieldsWithLocalizedMessages() {
+        val originalRepoFactory = MainActivity.repositoryFactory
+        val originalAvailabilityFactory = MainActivity.availabilityFactory
+        val store = InMemoryPreferencesStore()
+        val mainCreds = InMemoryCredentialStore()
+        val fallbackCreds = InMemoryCredentialStore()
+        val repository = SettingsRepository(store, mainCreds, fallbackCreds)
+        MainActivity.repositoryFactory = { repository }
+        MainActivity.availabilityFactory = { EndpointAvailability { ProbeResult.Ready } }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                assertTrue(
+                    "Settings form did not become enabled",
+                    awaitCondition(10_000L) {
+                        var enabled = false
+                        scenario.onActivity { activity ->
+                            enabled = activity.findViewById<EditText>(R.id.field_endpoint).isEnabled
+                        }
+                        enabled
+                    },
+                )
+                scenario.onActivity { activity ->
+                    val endpoint = activity.findViewById<EditText>(R.id.field_endpoint)
+                    val model = activity.findViewById<EditText>(R.id.field_model)
+                    val language = activity.findViewById<EditText>(R.id.field_language_code)
+                    val apiKey = activity.findViewById<EditText>(R.id.field_api_key)
+                    val fallbackEndpoint = activity.findViewById<EditText>(R.id.field_fallback_endpoint)
+                    val fallbackModel = activity.findViewById<EditText>(R.id.field_fallback_model)
+                    val fallbackLanguage = activity.findViewById<EditText>(R.id.field_fallback_language_code)
+                    val fallbackApiKey = activity.findViewById<EditText>(R.id.field_fallback_api_key)
+                    val allowInsecure = activity.findViewById<MaterialSwitch>(R.id.switch_allow_insecure)
+                    val saveButton = activity.findViewById<MaterialButton>(R.id.btn_settings_apply)
+
+                    val inputEndpoint = activity.findViewById<TextInputLayout>(R.id.input_endpoint)
+                    val inputFallbackEndpoint = activity.findViewById<TextInputLayout>(R.id.input_fallback_endpoint)
+                    val inputFallbackApiKey = activity.findViewById<TextInputLayout>(R.id.input_fallback_api_key)
+
+                    // 1. Main server errors are validated before fallback server errors.
+                    endpoint.setText("")
+                    fallbackEndpoint.setText("https://fallback.example/v1")
+                    fallbackApiKey.setText("bad key")
+                    fallbackApiKey.requestFocus()
+                    assertTrue(saveButton.isEnabled)
+                    saveButton.performClick()
+                    assertEquals(activity.getString(R.string.invalid_endpoint), inputEndpoint.error?.toString())
+                    assertNull(inputFallbackEndpoint.error)
+                    assertNull(inputFallbackApiKey.error)
+                    assertSame(endpoint, activity.currentFocus)
+
+                    // Configure valid main server, then exercise fallback API key and query validation.
+                    endpoint.setText("https://main.example/v1?api-version=2024-06-01")
+                    model.setText("whisper-1")
+                    language.setText("es-419")
+                    apiKey.setText("main-token")
+                    fallbackModel.setText(AppSettings.ENGLISH_ONLY_MODEL)
+                    fallbackLanguage.setText("en-US")
+
+                    // 2. Invalid fallback API key characters target input_fallback_api_key with localized message.
+                    fallbackEndpoint.setText("https://fallback.example/v1?api-version=2024-06-01")
+                    fallbackApiKey.setText("bad key")
+                    endpoint.requestFocus()
+                    saveButton.performClick()
+                    assertNull(inputEndpoint.error)
+                    assertNull(inputFallbackEndpoint.error)
+                    assertEquals(activity.getString(R.string.invalid_api_key), inputFallbackApiKey.error?.toString())
+                    assertSame(fallbackApiKey, activity.currentFocus)
+
+                    // 3. Fallback API key over HTTP targets input_fallback_api_key with localized message.
+                    allowInsecure.isChecked = true
+                    fallbackEndpoint.setText("http://fallback.example:8020/v1")
+                    fallbackApiKey.setText("fallback-token")
+                    endpoint.requestFocus()
+                    saveButton.performClick()
+                    assertNull(inputFallbackEndpoint.error)
+                    assertEquals(activity.getString(R.string.http_key_not_allowed), inputFallbackApiKey.error?.toString())
+                    assertSame(fallbackApiKey, activity.currentFocus)
+
+                    // 4. Clearing fallback URL while fallback API key remains targets input_fallback_api_key.
+                    allowInsecure.isChecked = false
+                    fallbackEndpoint.setText("")
+                    fallbackApiKey.setText("fallback-token")
+                    endpoint.requestFocus()
+                    saveButton.performClick()
+                    assertNull(inputFallbackEndpoint.error)
+                    assertEquals(
+                        activity.getString(R.string.fallback_api_key_without_endpoint),
+                        inputFallbackApiKey.error?.toString(),
+                    )
+                    assertSame(fallbackApiKey, activity.currentFocus)
+
+                    // 5. Credential query parameter targets input_fallback_endpoint with localized message.
+                    fallbackEndpoint.setText("https://fallback.example/v1?api_key=secret")
+                    fallbackApiKey.setText("fallback-token")
+                    endpoint.requestFocus()
+                    saveButton.performClick()
+                    assertEquals(
+                        activity.getString(R.string.endpoint_credential_query),
+                        inputFallbackEndpoint.error?.toString(),
+                    )
+                    assertNull(inputFallbackApiKey.error)
+                    assertSame(fallbackEndpoint, activity.currentFocus)
+
+                    // 6. Non-credential query parameters, es-419, and Distil-Whisper en-US pass and persist.
+                    fallbackEndpoint.setText("https://fallback.example/v1?api-version=2024-06-01")
+                    saveButton.performClick()
+                    assertNull(inputEndpoint.error)
+                    assertNull(inputFallbackEndpoint.error)
+                    assertNull(inputFallbackApiKey.error)
+                }
+                val expected = AppSettings(
+                    endpoint = "https://main.example/v1?api-version=2024-06-01",
+                    model = "whisper-1",
+                    language = "es-419",
+                    apiKey = "main-token",
+                    fallbackEndpoint = "https://fallback.example/v1?api-version=2024-06-01",
+                    fallbackModel = AppSettings.ENGLISH_ONLY_MODEL,
+                    fallbackLanguage = "en-US",
+                    fallbackApiKey = "fallback-token",
+                )
+                assertTrue(
+                    "Expected valid settings with query params and BCP-47 tags to persist",
+                    awaitCondition(5_000L) {
+                        runBlocking { repository.load() } == expected
+                    },
+                )
+            }
+        } finally {
+            MainActivity.repositoryFactory = originalRepoFactory
+            MainActivity.availabilityFactory = originalAvailabilityFactory
+        }
+    }
+
     @Test fun settingsAndKeyboardRenderLightAndDarkAtS10eWidth() {
         runBlocking { SettingsRepository.get(context).save(AppSettings(model = "openai/whisper-1", endpoint = "https://openrouter.ai/api/v1/audio/transcriptions", apiKey = "instrumentation-only-openrouter-key")) }
         for ((mode, label) in listOf(AppCompatDelegate.MODE_NIGHT_NO to "light", AppCompatDelegate.MODE_NIGHT_YES to "dark")) {

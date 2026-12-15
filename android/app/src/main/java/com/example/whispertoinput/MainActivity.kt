@@ -238,65 +238,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun validatedForm(): AppSettings? {
         val settings = readForm()
-        listOf(R.id.input_endpoint, R.id.input_fallback_endpoint, R.id.input_fallback_api_key, R.id.input_fallback_model, R.id.input_fallback_language, R.id.input_model, R.id.input_language, R.id.input_api_key).forEach {
+        listOf(
+            R.id.input_endpoint,
+            R.id.input_model,
+            R.id.input_language,
+            R.id.input_api_key,
+            R.id.input_fallback_endpoint,
+            R.id.input_fallback_model,
+            R.id.input_fallback_language,
+            R.id.input_fallback_api_key,
+        ).forEach {
             findViewById<TextInputLayout>(it).error = null
         }
-        if (settings.fallbackEndpoint.isNotEmpty() || settings.fallbackApiKey.isNotEmpty()) {
-            val fallbackError = try {
-                val fallback = EndpointPolicy.validate(settings.fallbackEndpoint, settings.allowInsecure, settings.fallbackApiKey)
-                if (fallback.query != null) getString(R.string.invalid_endpoint) else null
-            } catch (e: TranscriptionException) { e.message }
-            if (fallbackError != null) {
-                findViewById<TextInputLayout>(R.id.input_fallback_endpoint).error = fallbackError
-                fallbackEndpoint.requestFocus()
-                return null
-            }
-            val fallbackFieldError = when {
-                settings.fallbackModel.isBlank() || settings.fallbackModel.length > 4096 ||
-                    settings.fallbackModel.any { it.isISOControl() } ->
-                    R.id.input_fallback_model to R.string.invalid_model
-                !TranscriptionProtocol.isValidOptionalLanguage(settings.fallbackLanguage) ->
-                    R.id.input_fallback_language to R.string.invalid_language
-                !TranscriptionProtocol.isSupportedModelLanguage(settings.fallbackModel, settings.fallbackLanguage) ->
-                    R.id.input_fallback_language to R.string.english_model_only
-                else -> null
-            }
-            if (fallbackFieldError != null) {
-                val input = findViewById<TextInputLayout>(fallbackFieldError.first)
-                input.error = getString(fallbackFieldError.second)
-                input.editText?.requestFocus()
-                return null
-            }
-        }
-        val url = try {
-            EndpointPolicy.validate(settings.endpoint, allowInsecure = true)
-        } catch (_: TranscriptionException) {
-            null
-        }
-        val error = when {
-            url == null || url.query != null ->
-                R.id.input_endpoint to R.string.invalid_endpoint
-            url.scheme == "http" && !settings.allowInsecure ->
-                R.id.input_endpoint to R.string.http_not_allowed
-            url.scheme == "http" && settings.apiKey.isNotEmpty() ->
-                R.id.input_api_key to R.string.http_key_not_allowed
-            settings.model.isBlank() || settings.model.length > 4096 || settings.model.any { it.isISOControl() } ->
-                R.id.input_model to R.string.invalid_model
-            !TranscriptionProtocol.isValidOptionalLanguage(settings.language) ->
-                R.id.input_language to R.string.invalid_language
-            !TranscriptionProtocol.isSupportedModelLanguage(settings.model, settings.language) ->
-                R.id.input_language to R.string.english_model_only
-            settings.apiKey.length > 4096 || settings.apiKey.any { it.code !in 33..126 } ->
-                R.id.input_api_key to R.string.invalid_api_key
-            else -> null
-        }
-        if (error != null) {
-            val input = findViewById<TextInputLayout>(error.first)
-            input.error = getString(error.second)
-            input.editText?.requestFocus()
-            return null
-        }
-        return settings
+        val error = SettingsValidator.validate(settings) ?: return settings
+        val input = findViewById<TextInputLayout>(error.field.inputLayoutId())
+        input.error = getString(error.reason.messageResId())
+        input.editText?.requestFocus()
+        return null
     }
 
     private fun saveSettings() {
@@ -409,4 +367,28 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+}
+
+private fun SettingsField.inputLayoutId(): Int = when (this) {
+    SettingsField.ENDPOINT -> R.id.input_endpoint
+    SettingsField.MODEL -> R.id.input_model
+    SettingsField.LANGUAGE -> R.id.input_language
+    SettingsField.API_KEY -> R.id.input_api_key
+    SettingsField.FALLBACK_ENDPOINT -> R.id.input_fallback_endpoint
+    SettingsField.FALLBACK_MODEL -> R.id.input_fallback_model
+    SettingsField.FALLBACK_LANGUAGE -> R.id.input_fallback_language
+    SettingsField.FALLBACK_API_KEY -> R.id.input_fallback_api_key
+}
+
+private fun SettingsValidationReason.messageResId(): Int = when (this) {
+    SettingsValidationReason.INVALID_ENDPOINT,
+    SettingsValidationReason.ENDPOINT_CREDENTIALS_OR_FRAGMENT -> R.string.invalid_endpoint
+    SettingsValidationReason.ENDPOINT_CREDENTIAL_QUERY -> R.string.endpoint_credential_query
+    SettingsValidationReason.HTTP_NOT_ALLOWED -> R.string.http_not_allowed
+    SettingsValidationReason.HTTP_KEY_NOT_ALLOWED -> R.string.http_key_not_allowed
+    SettingsValidationReason.INVALID_MODEL -> R.string.invalid_model
+    SettingsValidationReason.INVALID_LANGUAGE -> R.string.invalid_language
+    SettingsValidationReason.ENGLISH_MODEL_ONLY -> R.string.english_model_only
+    SettingsValidationReason.INVALID_API_KEY -> R.string.invalid_api_key
+    SettingsValidationReason.FALLBACK_API_KEY_WITHOUT_ENDPOINT -> R.string.fallback_api_key_without_endpoint
 }

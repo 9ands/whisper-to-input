@@ -114,13 +114,15 @@
     <string name="reenter_settings">Re-enter</string>
     <string name="settings_save_failed">Could not save settings. Your changes have not been saved.</string>
     <string name="settings_invalid">These settings are not allowed. Check the endpoint, language and API key.</string>
-    <string name="invalid_endpoint">Enter a valid HTTP or HTTPS endpoint URL, without credentials, query or fragment.</string>
+    <string name="invalid_endpoint">Enter a valid HTTP or HTTPS endpoint URL, without credentials or fragment.</string>
+    <string name="endpoint_credential_query">Put API credentials in the API key field, not the endpoint URL.</string>
     <string name="http_not_allowed">Use HTTPS, or enable Allow unsecure HTTP.</string>
     <string name="http_key_not_allowed">Remove the API key or switch to HTTPS. Keys cannot be sent over HTTP.</string>
     <string name="invalid_model">Enter a model ID without control characters.</string>
     <string name="invalid_language">Enter a language code such as en, or leave blank.</string>
     <string name="english_model_only">This Distil-Whisper model supports English only. Use en.</string>
     <string name="invalid_api_key">Use an ASCII key without spaces or control characters (maximum 4096 characters).</string>
+    <string name="fallback_api_key_without_endpoint">Remove the fallback API key or enter a fallback URL.</string>
     <string name="connection_failed">Could not connect securely. Check the server, network and TLS certificate. No audio was sent.</string>
     <string name="connection_model_found">HTTP %1$d · server reached and model listed. No audio was sent.</string>
     <string name="connection_model_missing">HTTP %1$d · server reached, but this model is not listed. Check the model ID.</string>

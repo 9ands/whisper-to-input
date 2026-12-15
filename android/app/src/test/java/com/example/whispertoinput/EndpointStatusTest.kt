@@ -12,7 +12,7 @@ class EndpointStatusTest {
         override val unreachable = "Cannot reach the server."
         override val invalidResponse = "Connected, but the server returned an invalid model list."
         override val invalidEndpoint =
-            "Enter a valid HTTP or HTTPS endpoint URL, without credentials, query or fragment."
+            "Enter a valid HTTP or HTTPS endpoint URL, without credentials or fragment."
         override fun httpError(code: Int) = "Server returned HTTP $code."
         override fun modelMissing(model: String) =
             "Connected, but model “$model” is not on the server."

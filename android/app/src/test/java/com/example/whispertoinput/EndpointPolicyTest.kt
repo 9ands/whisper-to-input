@@ -35,11 +35,22 @@ class EndpointPolicyTest {
 
     @Test fun credentialQueryParametersAreRejectedWithoutEchoingSecrets() {
         listOf("api_key", "API-KEY", "token", "password", "%61pi_key").forEach { parameter ->
+            val endpoint = "https://example.test/transcribe?$parameter=unit-test-token"
             val error = assertThrows(TranscriptionException::class.java) {
-                EndpointPolicy.validate("https://example.test/transcribe?$parameter=unit-test-token", false)
+                EndpointPolicy.validate(endpoint, false)
             }
             assertFalse(error.message!!.contains("unit-test-token"))
+            assertEquals(
+                EndpointUrlCheck.Invalid(EndpointUrlError.CREDENTIAL_QUERY_PARAMETER),
+                EndpointPolicy.inspectUrl(endpoint),
+            )
         }
+        val queryUrl = EndpointPolicy.validate("https://example.test/v1?api-version=2024-06-01", false)
+        assertEquals("api-version=2024-06-01", queryUrl.encodedQuery)
+        assertEquals(
+            EndpointUrlCheck.Valid(queryUrl),
+            EndpointPolicy.inspectUrl("https://example.test/v1?api-version=2024-06-01"),
+        )
     }
 
     @Test fun apiKeyIsNeverAllowedOverCleartextAndCannotInjectHeaders() {

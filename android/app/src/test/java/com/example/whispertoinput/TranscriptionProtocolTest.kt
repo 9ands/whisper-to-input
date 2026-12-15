@@ -57,16 +57,26 @@ class TranscriptionProtocolTest {
     }
 
     @Test fun optionalLanguageValidationAllowsBlankAndValidCodes() {
-        listOf("", "en", "fr", "en-US", "zh-Hant").forEach {
+        listOf("", "en", "EN", "fr", "en-US", "en-001", "es-419", "zh-Hant", "zh-Hant-TW", "es-Latn-419").forEach {
             assertTrue("Expected '$it' to be valid", TranscriptionProtocol.isValidOptionalLanguage(it))
         }
-        listOf("e", "english", "123", "en_US", "fr\n", " ").forEach {
+        listOf("e", "english", "123", "en_US", "en-", "-en", "en-12", "en-1234", "en-USA", "fr\n", " ").forEach {
             assertFalse("Expected '$it' to be invalid", TranscriptionProtocol.isValidOptionalLanguage(it))
         }
-        assertTrue(TranscriptionProtocol.isSupportedModelLanguage(AppSettings.ENGLISH_ONLY_MODEL, ""))
-        assertTrue(TranscriptionProtocol.isSupportedModelLanguage(AppSettings.ENGLISH_ONLY_MODEL, "en"))
-        assertFalse(TranscriptionProtocol.isSupportedModelLanguage(AppSettings.ENGLISH_ONLY_MODEL, "fr"))
+        listOf("", "en", "EN", "en-US", "en-GB", "en-001", "en-Latn-US").forEach {
+            assertTrue(
+                "Expected Distil-Whisper to support '$it'",
+                TranscriptionProtocol.isSupportedModelLanguage(AppSettings.ENGLISH_ONLY_MODEL, it),
+            )
+        }
+        listOf("fr", "fr-CA", "es-419", "en-", "en_US").forEach {
+            assertFalse(
+                "Expected Distil-Whisper to reject '$it'",
+                TranscriptionProtocol.isSupportedModelLanguage(AppSettings.ENGLISH_ONLY_MODEL, it),
+            )
+        }
         assertTrue(TranscriptionProtocol.isSupportedModelLanguage("whisper-1", "fr"))
+        assertTrue(TranscriptionProtocol.isSupportedModelLanguage("whisper-1", "es-419"))
     }
 
     @Test fun jsonAndTextAreParsedWithoutReturningJsonToTheKeyboard() {
@@ -106,6 +116,27 @@ class TranscriptionProtocolTest {
         assertThrows(TranscriptionException::class.java) {
             TranscriptionProtocol.validateSettings(settings.copy(fallbackLanguage = "fr\n"))
         }
+        assertThrows(TranscriptionException::class.java) {
+            TranscriptionProtocol.validateSettings(settings.copy(language = "english"))
+        }
+        assertThrows(TranscriptionException::class.java) {
+            TranscriptionProtocol.validateSettings(
+                settings.copy(model = AppSettings.ENGLISH_ONLY_MODEL, language = "fr"),
+            )
+        }
+        assertThrows(TranscriptionException::class.java) {
+            TranscriptionProtocol.validateSettings(
+                settings.copy(fallbackModel = AppSettings.ENGLISH_ONLY_MODEL, fallbackLanguage = "es-419"),
+            )
+        }
+        TranscriptionProtocol.validateSettings(
+            settings.copy(
+                model = AppSettings.ENGLISH_ONLY_MODEL,
+                language = "en-US",
+                fallbackModel = "whisper-1",
+                fallbackLanguage = "es-419",
+            ),
+        )
         // Unused fallback fields do not prevent saving main-server settings.
         TranscriptionProtocol.validateSettings(settings.copy(fallbackEndpoint = "", fallbackModel = ""))
     }
