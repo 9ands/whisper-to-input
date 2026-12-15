@@ -65,6 +65,8 @@ class WhisperKeyboard {
     private var buttonMic: ImageButton? = null
     private var buttonEnter: ImageButton? = null
     private var buttonShiftEnter: ImageButton? = null
+    private var buttonPeriod: ImageButton? = null
+    private var buttonQuestionMark: ImageButton? = null
     private var onRefreshEndpoints: () -> Unit = {}
     private var buttonCancel: ImageButton? = null
     private var buttonSpaceBar: ImageButton? = null
@@ -88,6 +90,8 @@ class WhisperKeyboard {
         shouldShowRetry: () -> Boolean,
         onShiftEnter: () -> Unit = {},
         onRefreshEndpoints: () -> Unit = {},
+        onPeriod: () -> Unit = {},
+        onQuestionMark: () -> Unit = {},
     ): View {
         buttonBackspace?.stopRepeating()
         this.onStartRecording = onStartRecording
@@ -103,6 +107,14 @@ class WhisperKeyboard {
         buttonShiftEnter = view.findViewById(R.id.btn_shift_enter)
         buttonShiftEnter?.setOnClickListener {
             if (keyboardStatus == KeyboardStatus.Idle) onShiftEnter()
+        }
+        buttonPeriod = view.findViewById(R.id.btn_period)
+        buttonPeriod?.setOnClickListener {
+            if (keyboardStatus == KeyboardStatus.Idle) onPeriod()
+        }
+        buttonQuestionMark = view.findViewById(R.id.btn_question_mark)
+        buttonQuestionMark?.setOnClickListener {
+            if (keyboardStatus == KeyboardStatus.Idle) onQuestionMark()
         }
         buttonCancel = view.findViewById(R.id.btn_cancel)
         buttonSpaceBar = view.findViewById(R.id.btn_space_bar)
@@ -196,6 +208,12 @@ class WhisperKeyboard {
 
     fun setShowShiftEnter(show: Boolean) {
         buttonShiftEnter?.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    fun setShowPunctuationKeys(show: Boolean) {
+        val visibility = if (show) View.VISIBLE else View.GONE
+        buttonPeriod?.visibility = visibility
+        buttonQuestionMark?.visibility = visibility
     }
 
     fun setEndpointStatus(status: EndpointStatus, detail: String? = null) {
@@ -301,6 +319,14 @@ class WhisperKeyboard {
         val unavailable = !sensitiveInput && !active && !pendingRetry && endpointStatus == EndpointStatus.Unavailable
         val checking = !sensitiveInput && !active && !pendingRetry && endpointStatus == EndpointStatus.Checking
         buttonShiftEnter?.apply {
+            isEnabled = !active
+            alpha = if (active) 0.38f else 1f
+        }
+        buttonPeriod?.apply {
+            isEnabled = !active
+            alpha = if (active) 0.38f else 1f
+        }
+        buttonQuestionMark?.apply {
             isEnabled = !active
             alpha = if (active) 0.38f else 1f
         }

@@ -148,7 +148,7 @@ class WhisperInputService : InputMethodService() {
                         checkEndpointsOnce(session)
                     }
                 } else if (isCurrentTarget(session)) {
-                    syncShowShiftEnter(session)
+                    syncKeyboardKeyPreferences(session)
                 }
             }
         }
@@ -201,6 +201,8 @@ class WhisperInputService : InputMethodService() {
             { shouldShowRetry() },
             { onShiftEnter() },
             { onRefreshEndpoints() },
+            onPeriod = { onCommitText(".") },
+            onQuestionMark = { onCommitText("?") },
         )
         keyboardReady = true
         whisperKeyboard.setSensitiveInput(true)
@@ -266,24 +268,25 @@ class WhisperInputService : InputMethodService() {
         whisperKeyboard.reset()
         whisperKeyboard.setEndpointStatus(EndpointStatus.Checking)
         if (!allowed) {
-            syncShowShiftEnter(session)
+            syncKeyboardKeyPreferences(session)
             return
         }
         checkEndpointsOnce(session)
     }
 
-    private fun syncShowShiftEnter(session: EditorSession) {
+    private fun syncKeyboardKeyPreferences(session: EditorSession) {
         settingsJob?.cancel()
         settingsJob = serviceScope.launch {
-            val showShiftEnter = try {
-                repository.load().showShiftEnter
+            val settings = try {
+                repository.load()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                false
+                null
             }
             if (isCurrentTarget(session)) {
-                whisperKeyboard.setShowShiftEnter(showShiftEnter)
+                whisperKeyboard.setShowShiftEnter(settings?.showShiftEnter == true)
+                whisperKeyboard.setShowPunctuationKeys(settings?.showPunctuationKeys ?: true)
             }
         }
     }
@@ -354,6 +357,7 @@ class WhisperInputService : InputMethodService() {
         val result = outcome.result
         val selected = result?.selected
         whisperKeyboard.setShowShiftEnter(outcome.settings?.showShiftEnter == true)
+        whisperKeyboard.setShowPunctuationKeys(outcome.settings?.showPunctuationKeys ?: true)
         session.state.applyEndpointSelection(outcome.settings, result, probeRevision)
         whisperKeyboard.setEndpointStatus(when {
             result == null || selected == null -> EndpointStatus.Unavailable
@@ -667,6 +671,13 @@ class WhisperInputService : InputMethodService() {
         if (!isCurrentTarget(session) || session.state.transcribing) return
         session.state.userInteracted = true
         session.connection.commitText(" ", 1)
+    }
+
+    private fun onCommitText(text: String) {
+        val session = activeSession ?: return
+        if (!isCurrentTarget(session) || session.state.transcribing || recorderManager?.isRecording == true) return
+        session.state.userInteracted = true
+        session.connection.commitText(text, 1)
     }
 
     private fun onSwitchIme() {

@@ -158,11 +158,31 @@
         app:layout_goneMarginStart="0dp"
         android:layout_marginTop="8dp"
         android:layout_marginEnd="8dp"
+        app:layout_goneMarginEnd="8dp"
         android:contentDescription="@string/desc_space_bar"
         app:srcCompat="@drawable/ic_dictation_space"
         app:layout_constraintStart_toEndOf="@id/btn_shift_enter"
-        app:layout_constraintEnd_toStartOf="@id/btn_enter"
+        app:layout_constraintEnd_toStartOf="@id/btn_period"
         app:layout_constraintTop_toBottomOf="@id/btn_mic_frame"
+        app:layout_constraintBottom_toBottomOf="parent" />
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/btn_period"
+        style="@style/KeyboardKey"
+        android:layout_marginEnd="8dp"
+        app:layout_goneMarginEnd="0dp"
+        android:contentDescription="@string/period_key"
+        app:srcCompat="@drawable/ic_dictation_period"
+        app:layout_constraintEnd_toStartOf="@id/btn_question_mark"
+        app:layout_constraintTop_toTopOf="@id/btn_space_bar"
+        app:layout_constraintBottom_toBottomOf="parent" />
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/btn_question_mark"
+        style="@style/KeyboardKey"
+        android:layout_marginEnd="8dp"
+        android:contentDescription="@string/question_mark_key"
+        app:srcCompat="@drawable/ic_dictation_question_mark"
+        app:layout_constraintEnd_toStartOf="@id/btn_enter"
+        app:layout_constraintTop_toTopOf="@id/btn_space_bar"
         app:layout_constraintBottom_toBottomOf="parent" />
     <androidx.appcompat.widget.AppCompatImageButton
         android:id="@+id/btn_enter"

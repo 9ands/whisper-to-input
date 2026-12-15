@@ -81,6 +81,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var autoRecord: MaterialSwitch
     private lateinit var autoSwitch: MaterialSwitch
     private lateinit var shiftEnter: MaterialSwitch
+    private lateinit var punctuationKeys: MaterialSwitch
     private lateinit var trailingSpace: MaterialSwitch
     private lateinit var allowInsecure: MaterialSwitch
     private lateinit var saveButton: MaterialButton
@@ -157,6 +158,7 @@ class MainActivity : AppCompatActivity() {
         autoRecord = findViewById(R.id.switch_auto_record)
         autoSwitch = findViewById(R.id.switch_auto_switch)
         shiftEnter = findViewById(R.id.switch_shift_enter)
+        punctuationKeys = findViewById(R.id.switch_punctuation_keys)
         trailingSpace = findViewById(R.id.switch_trailing_space)
         allowInsecure = findViewById(R.id.switch_allow_insecure)
         saveButton = findViewById(R.id.btn_settings_apply)
@@ -184,7 +186,7 @@ class MainActivity : AppCompatActivity() {
         listOf(endpoint, fallbackEndpoint, fallbackApiKey, fallbackModel, fallbackLanguage, model, language, apiKey).forEach { field ->
             field.doAfterTextChanged { invalidateDiagnostics(); refreshButtons() }
         }
-        listOf(autoRecord, autoSwitch, trailingSpace, shiftEnter, allowInsecure).forEach { toggle ->
+        listOf(autoRecord, autoSwitch, trailingSpace, shiftEnter, punctuationKeys, allowInsecure).forEach { toggle ->
             toggle.setOnCheckedChangeListener { _, _ -> invalidateDiagnostics(); refreshButtons() }
         }
         findViewById<MaterialButton>(R.id.btn_permission).setOnClickListener {
@@ -231,6 +233,7 @@ class MainActivity : AppCompatActivity() {
         autoSwitch = autoSwitch.isChecked,
         trailingSpace = trailingSpace.isChecked,
         showShiftEnter = shiftEnter.isChecked,
+        showPunctuationKeys = punctuationKeys.isChecked,
         allowInsecure = allowInsecure.isChecked,
     )
 
@@ -247,6 +250,7 @@ class MainActivity : AppCompatActivity() {
         autoSwitch.isChecked = settings.autoSwitch
         trailingSpace.isChecked = settings.trailingSpace
         shiftEnter.isChecked = settings.showShiftEnter
+        punctuationKeys.isChecked = settings.showPunctuationKeys
         allowInsecure.isChecked = settings.allowInsecure
     }
 
@@ -349,7 +353,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setBusy(value: Boolean) {
         busy = value
-        listOf(endpoint, fallbackEndpoint, fallbackApiKey, fallbackModel, fallbackLanguage, model, language, apiKey, autoRecord, autoSwitch, trailingSpace, shiftEnter, allowInsecure)
+        listOf(endpoint, fallbackEndpoint, fallbackApiKey, fallbackModel, fallbackLanguage, model, language, apiKey, autoRecord, autoSwitch, trailingSpace, shiftEnter, punctuationKeys, allowInsecure)
             .forEach { it.isEnabled = loaded && !busy }
         saveButton.setText(if (value) R.string.settings_working else R.string.settings_btn_apply)
         refreshButtons()

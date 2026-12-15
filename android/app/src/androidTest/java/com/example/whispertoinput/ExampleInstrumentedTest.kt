@@ -139,9 +139,9 @@ class ExampleInstrumentedTest {
                 keyboard.setShowShiftEnter(true)
                 measure()
                 assertTrue(space.width < fullWidth)
-                val enter = view.findViewById<View>(R.id.btn_enter)
+                val period = view.findViewById<View>(R.id.btn_period)
                 assertTrue(space.left > shift.right)
-                assertEquals(enter.left - space.right, space.left - shift.right)
+                assertEquals(period.left - space.right, space.left - shift.right)
                 shift.performClick()
                 assertEquals(1, shiftedEnters)
                 keyboard.setShowShiftEnter(false)
@@ -166,6 +166,137 @@ class ExampleInstrumentedTest {
                     assertEquals(before + 1, recordings)
                     keyboard.reset()
                 }
+            }
+        }
+    }
+
+    @Test fun punctuationKeysSitBetweenSpacebarAndEnterAndFireOnlyWhileIdle() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                var periods = 0
+                var questionMarks = 0
+                val keyboard = WhisperKeyboard()
+                val view = keyboard.setup(
+                    activity.layoutInflater,
+                    {}, {}, {}, {}, {}, {}, {}, {}, {},
+                    { false },
+                    onPeriod = { periods++ },
+                    onQuestionMark = { questionMarks++ },
+                )
+                val previousIme = view.findViewById<View>(R.id.btn_previous_ime)
+                val shiftEnter = view.findViewById<View>(R.id.btn_shift_enter)
+                val space = view.findViewById<View>(R.id.btn_space_bar)
+                val period = view.findViewById<ImageButton>(R.id.btn_period)
+                val questionMark = view.findViewById<ImageButton>(R.id.btn_question_mark)
+                val enter = view.findViewById<View>(R.id.btn_enter)
+
+                assertEquals(View.VISIBLE, period.visibility)
+                assertEquals(View.VISIBLE, questionMark.visibility)
+                assertNotNull(period.drawable)
+                assertNotNull(questionMark.drawable)
+                assertEquals(activity.getString(R.string.period_key), period.contentDescription)
+                assertEquals(activity.getString(R.string.question_mark_key), questionMark.contentDescription)
+
+                measureKeyboardAtWidth(view, 1080)
+                assertEquals(enter.width, period.width)
+                assertEquals(enter.height, period.height)
+                assertEquals(enter.width, questionMark.width)
+                assertEquals(enter.height, questionMark.height)
+                assertEquals(space.top, period.top)
+                assertEquals(space.bottom, period.bottom)
+                assertEquals(space.top, questionMark.top)
+                assertEquals(space.bottom, questionMark.bottom)
+                assertEquals(previousIme.left, space.left)
+                assertTrue(period.left > space.right)
+                assertTrue(questionMark.left > period.right)
+                assertTrue(enter.left > questionMark.right)
+                val gap = period.left - space.right
+                assertEquals(gap, questionMark.left - period.right)
+                assertEquals(gap, enter.left - questionMark.right)
+
+                keyboard.setShowShiftEnter(true)
+                measureKeyboardAtWidth(view, 1080)
+                assertTrue(space.left > shiftEnter.right)
+                assertTrue(period.left > space.right)
+                assertTrue(questionMark.left > period.right)
+                assertTrue(enter.left > questionMark.right)
+                assertEquals(gap, space.left - shiftEnter.right)
+                assertEquals(gap, period.left - space.right)
+                assertEquals(gap, questionMark.left - period.right)
+                assertEquals(gap, enter.left - questionMark.right)
+                assertTrue(space.width > 0)
+                val spaceWidthWithPunctuationAndShift = space.width
+
+                keyboard.setShowPunctuationKeys(false)
+                measureKeyboardAtWidth(view, 1080)
+                assertEquals(View.GONE, period.visibility)
+                assertEquals(View.GONE, questionMark.visibility)
+                assertTrue(space.width > spaceWidthWithPunctuationAndShift)
+                assertEquals(gap, space.left - shiftEnter.right)
+                assertEquals(gap, enter.left - space.right)
+
+                keyboard.setShowShiftEnter(false)
+                measureKeyboardAtWidth(view, 1080)
+                assertEquals(previousIme.left, space.left)
+                assertEquals(gap, enter.left - space.right)
+
+                keyboard.setShowPunctuationKeys(true)
+                keyboard.setShowShiftEnter(true)
+                measureKeyboardAtWidth(view, 1080)
+                assertEquals(View.VISIBLE, period.visibility)
+                assertEquals(View.VISIBLE, questionMark.visibility)
+                assertEquals(spaceWidthWithPunctuationAndShift, space.width)
+
+                keyboard.setEndpointStatus(EndpointStatus.Ready)
+                assertTrue(period.isEnabled)
+                assertTrue(questionMark.isEnabled)
+                assertEquals(1f, period.alpha, 0.001f)
+                assertEquals(1f, questionMark.alpha, 0.001f)
+                period.performClick()
+                questionMark.performClick()
+                assertEquals(1, periods)
+                assertEquals(1, questionMarks)
+
+                keyboard.setSensitiveInput(true)
+                assertTrue(period.isEnabled)
+                assertTrue(questionMark.isEnabled)
+                assertEquals(1f, period.alpha, 0.001f)
+                assertEquals(1f, questionMark.alpha, 0.001f)
+                period.performClick()
+                questionMark.performClick()
+                assertEquals(2, periods)
+                assertEquals(2, questionMarks)
+
+                keyboard.setSensitiveInput(false)
+                keyboard.tryStartRecording()
+                assertFalse(period.isEnabled)
+                assertFalse(questionMark.isEnabled)
+                assertEquals(0.38f, period.alpha, 0.001f)
+                assertEquals(0.38f, questionMark.alpha, 0.001f)
+                period.performClick()
+                questionMark.performClick()
+                assertEquals(2, periods)
+                assertEquals(2, questionMarks)
+
+                keyboard.tryStartTranscribing("")
+                assertFalse(period.isEnabled)
+                assertFalse(questionMark.isEnabled)
+                assertEquals(0.38f, period.alpha, 0.001f)
+                assertEquals(0.38f, questionMark.alpha, 0.001f)
+                period.performClick()
+                questionMark.performClick()
+                assertEquals(2, periods)
+                assertEquals(2, questionMarks)
+
+                keyboard.reset()
+                assertTrue(period.isEnabled)
+                assertTrue(questionMark.isEnabled)
+                assertEquals(1f, period.alpha, 0.001f)
+                assertEquals(1f, questionMark.alpha, 0.001f)
+                period.performClick()
+                questionMark.performClick()
+                assertEquals(3, periods)
+                assertEquals(3, questionMarks)
             }
         }
     }
@@ -757,6 +888,7 @@ class ExampleInstrumentedTest {
         R.id.switch_auto_switch,
         R.id.switch_trailing_space,
         R.id.switch_shift_enter,
+        R.id.switch_punctuation_keys,
         R.id.switch_allow_insecure,
     )
 
@@ -793,6 +925,8 @@ class ExampleInstrumentedTest {
                         assertTrue("Expected control $id to be enabled", activity.findViewById<View>(id).isEnabled)
                     }
                     assertEquals("", activity.findViewById<EditText>(R.id.field_endpoint).text.toString())
+                    assertTrue(activity.findViewById<MaterialSwitch>(R.id.switch_punctuation_keys).isChecked)
+                    assertFalse(activity.findViewById<MaterialSwitch>(R.id.switch_shift_enter).isChecked)
                     assertNull(activity.findViewById<TextInputLayout>(R.id.input_endpoint).error)
                     val saveButton = activity.findViewById<MaterialButton>(R.id.btn_settings_apply)
                     assertEquals(activity.getString(R.string.settings_btn_apply), saveButton.text.toString())
@@ -1041,6 +1175,8 @@ class ExampleInstrumentedTest {
                         assertTrue("Control $id must be enabled after Re-enter", activity.findViewById<View>(id).isEnabled)
                     }
                     assertEquals("", activity.findViewById<EditText>(R.id.field_endpoint).text.toString())
+                    assertTrue(activity.findViewById<MaterialSwitch>(R.id.switch_punctuation_keys).isChecked)
+                    assertFalse(activity.findViewById<MaterialSwitch>(R.id.switch_shift_enter).isChecked)
                     assertTrue(activity.findViewById<MaterialButton>(R.id.btn_settings_apply).isEnabled)
                     assertTrue(activity.findViewById<MaterialButton>(R.id.btn_test_connection).isEnabled)
                     assertEquals(View.GONE, activity.findViewById<TextView>(R.id.connection_result).visibility)
@@ -1481,16 +1617,36 @@ class ExampleInstrumentedTest {
         keyboard.setShowShiftEnter(true)
         assertEquals(expectedHeight, measureAndLayout())
         val shiftEnter = view.findViewById<ImageButton>(R.id.btn_shift_enter)
+        val period = view.findViewById<ImageButton>(R.id.btn_period)
+        val questionMark = view.findViewById<ImageButton>(R.id.btn_question_mark)
         val enter = view.findViewById<ImageButton>(R.id.btn_enter)
         assertEquals(View.VISIBLE, shiftEnter.visibility)
+        assertEquals(View.VISIBLE, period.visibility)
+        assertEquals(View.VISIBLE, questionMark.visibility)
         assertNotNull(shiftEnter.drawable)
+        assertNotNull(period.drawable)
+        assertNotNull(questionMark.drawable)
         assertEquals(enter.width, shiftEnter.width)
         assertEquals(enter.height, shiftEnter.height)
         assertEquals(enter.top, shiftEnter.top)
         assertEquals(enter.bottom, shiftEnter.bottom)
+        assertEquals(enter.width, period.width)
+        assertEquals(enter.height, period.height)
+        assertEquals(enter.top, period.top)
+        assertEquals(enter.bottom, period.bottom)
+        assertEquals(enter.width, questionMark.width)
+        assertEquals(enter.height, questionMark.height)
+        assertEquals(enter.top, questionMark.top)
+        assertEquals(enter.bottom, questionMark.bottom)
         val space = view.findViewById<View>(R.id.btn_space_bar)
         assertTrue(space.left > shiftEnter.right)
-        assertEquals(enter.left - space.right, space.left - shiftEnter.right)
+        assertTrue(period.left > space.right)
+        assertTrue(questionMark.left > period.right)
+        assertTrue(enter.left > questionMark.right)
+        val gap = space.left - shiftEnter.right
+        assertEquals(gap, period.left - space.right)
+        assertEquals(gap, questionMark.left - period.right)
+        assertEquals(gap, enter.left - questionMark.right)
         capture(view, outputDir, "keyboard-shift-enter$suffix-$themeLabel")
 
         keyboard.setShowShiftEnter(false)
@@ -1769,6 +1925,7 @@ class ExampleInstrumentedTest {
                     endpoint = "https://openrouter.ai/api/v1/audio/transcriptions",
                     apiKey = "instrumentation-only-openrouter-key",
                     showShiftEnter = true,
+                    showPunctuationKeys = false,
                 ),
             )
         }
@@ -1811,8 +1968,12 @@ class ExampleInstrumentedTest {
                     awaitCondition(10_000L) {
                         imeWindowRoots().any { root ->
                             val shift = findImeNode(root, ":id/btn_shift_enter")
+                            val period = findImeNode(root, ":id/btn_period")
+                            val questionMark = findImeNode(root, ":id/btn_question_mark")
                             val hint = findImeNode(root, ":id/label_hint")
                             shift?.isVisibleToUser == true &&
+                                period?.isVisibleToUser != true &&
+                                questionMark?.isVisibleToUser != true &&
                                 hint?.text?.toString() == context.getString(R.string.keyboard_sensitive_password_hint)
                         }
                     },

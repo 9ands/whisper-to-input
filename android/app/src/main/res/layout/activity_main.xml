@@ -267,6 +267,15 @@
                         android:id="@+id/shift_enter_description"
                         style="@style/SwitchDescription"
                         android:text="@string/settings_show_shift_enter_desc" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switch_punctuation_keys"
+                        style="@style/SettingsSwitch"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/settings_show_punctuation_keys" />
+                    <TextView
+                        android:id="@+id/punctuation_keys_description"
+                        style="@style/SwitchDescription"
+                        android:text="@string/settings_show_punctuation_keys_desc" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
