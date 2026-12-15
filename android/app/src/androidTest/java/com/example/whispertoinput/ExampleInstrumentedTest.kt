@@ -22,19 +22,33 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.widget.NestedScrollView
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.whispertoinput.keyboard.WhisperKeyboard
 import com.example.whispertoinput.keyboard.WhisperKeyboard.EndpointStatus
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputLayout
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.KeyGenerator
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -561,6 +575,360 @@ class ExampleInstrumentedTest {
         }
     }
 
+    private class InMemoryPreferencesStore(
+        initial: Preferences = emptyPreferences(),
+    ) : DataStore<Preferences> {
+        private val state = MutableStateFlow(initial)
+        private val mutex = Mutex()
+        override val data: Flow<Preferences> = state
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences = mutex.withLock {
+            transform(state.value).also { state.value = it }
+        }
+    }
+
+    private class InMemoryCredentialStore(
+        var value: String? = null,
+        var failRead: Boolean = false,
+        var failWrite: Boolean = false,
+    ) : CredentialStore {
+        private var endpoint: String? = null
+        override fun boundEndpoint(): String? = if (value != null) endpoint else null
+        override fun writeBound(value: String, endpoint: String) {
+            write(value)
+            this.endpoint = endpoint
+        }
+        override fun contains(): Boolean = value != null
+        override fun read(): String {
+            if (failRead) error("simulated credential read failure")
+            return value ?: ""
+        }
+        override fun write(value: String) {
+            if (failWrite) error("simulated credential write failure")
+            this.value = value.takeIf { it.isNotEmpty() }
+        }
+    }
+
+    private class GatedProbePhase {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<ProbeResult>()
+        val cancelled = CompletableDeferred<Unit>()
+    }
+
+    private val dummyOpenRouterSettings = AppSettings(
+        model = "openai/whisper-1",
+        endpoint = "https://openrouter.ai/api/v1/audio/transcriptions",
+        apiKey = "instrumentation-only-openrouter-key",
+    )
+
+    private fun allSettingsInputIds(): List<Int> = listOf(
+        R.id.field_endpoint,
+        R.id.field_fallback_endpoint,
+        R.id.field_fallback_api_key,
+        R.id.field_fallback_model,
+        R.id.field_fallback_language_code,
+        R.id.field_model,
+        R.id.field_language_code,
+        R.id.field_api_key,
+        R.id.switch_auto_record,
+        R.id.switch_auto_switch,
+        R.id.switch_trailing_space,
+        R.id.switch_shift_enter,
+        R.id.switch_allow_insecure,
+    )
+
+    @Test fun freshInstallBlankSettingsLoadsUsableWithHiddenConnectionResult() {
+        val originalRepoFactory = MainActivity.repositoryFactory
+        val originalAvailabilityFactory = MainActivity.availabilityFactory
+        val probeCalls = AtomicInteger(0)
+        val blankRepository = SettingsRepository(
+            InMemoryPreferencesStore(),
+            InMemoryCredentialStore(),
+            InMemoryCredentialStore(),
+        )
+        MainActivity.repositoryFactory = { blankRepository }
+        MainActivity.availabilityFactory = {
+            EndpointAvailability {
+                probeCalls.incrementAndGet()
+                ProbeResult.InvalidEndpoint
+            }
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                assertTrue(
+                    "Settings form did not become enabled on fresh install",
+                    awaitCondition(10_000L) {
+                        var enabled = false
+                        scenario.onActivity { activity ->
+                            enabled = activity.findViewById<EditText>(R.id.field_endpoint).isEnabled
+                        }
+                        enabled
+                    },
+                )
+                scenario.onActivity { activity ->
+                    allSettingsInputIds().forEach { id ->
+                        assertTrue("Expected control $id to be enabled", activity.findViewById<View>(id).isEnabled)
+                    }
+                    assertEquals("", activity.findViewById<EditText>(R.id.field_endpoint).text.toString())
+                    assertNull(activity.findViewById<TextInputLayout>(R.id.input_endpoint).error)
+                    val saveButton = activity.findViewById<MaterialButton>(R.id.btn_settings_apply)
+                    assertEquals(activity.getString(R.string.settings_btn_apply), saveButton.text.toString())
+                    assertFalse(saveButton.isEnabled)
+                    assertTrue(activity.findViewById<MaterialButton>(R.id.btn_test_connection).isEnabled)
+                    val resultView = activity.findViewById<TextView>(R.id.connection_result)
+                    assertEquals(View.GONE, resultView.visibility)
+                    assertEquals("", resultView.text.toString())
+                    assertEquals(0, probeCalls.get())
+                }
+            }
+        } finally {
+            MainActivity.repositoryFactory = originalRepoFactory
+            MainActivity.availabilityFactory = originalAvailabilityFactory
+        }
+    }
+
+    @Test fun settingsControlsStayUsableDuringSlowProbesAndInvalidateCancelsStaleResults() {
+        val originalAvailabilityFactory = MainActivity.availabilityFactory
+        val phases = List(3) { GatedProbePhase() }
+        val probeCall = AtomicInteger(0)
+        runBlocking { SettingsRepository.get(context).save(dummyOpenRouterSettings) }
+        MainActivity.availabilityFactory = {
+            EndpointAvailability {
+                val index = probeCall.getAndIncrement()
+                val phase = phases[index]
+                phase.started.complete(Unit)
+                try {
+                    phase.gate.await()
+                } catch (cancelled: CancellationException) {
+                    phase.cancelled.complete(Unit)
+                    throw cancelled
+                }
+            }
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                // Phase 0: automatic probe after loadSettings() is stalled, yet all form controls are usable.
+                runBlocking { withTimeout(5_000L) { phases[0].started.await() } }
+                scenario.onActivity { activity ->
+                    allSettingsInputIds().forEach { id ->
+                        assertTrue("Control $id must stay enabled during load probe", activity.findViewById<View>(id).isEnabled)
+                    }
+                    val saveButton = activity.findViewById<MaterialButton>(R.id.btn_settings_apply)
+                    assertEquals(activity.getString(R.string.settings_btn_apply), saveButton.text.toString())
+                    assertFalse(saveButton.isEnabled)
+                    assertFalse(activity.findViewById<MaterialButton>(R.id.btn_test_connection).isEnabled)
+                    val resultView = activity.findViewById<TextView>(R.id.connection_result)
+                    assertEquals(View.VISIBLE, resultView.visibility)
+                    assertEquals(activity.getString(R.string.testing_connection), resultView.text.toString())
+
+                    // Editing a field invalidates diagnostics, hides connection_result, and cancels the in-flight probe.
+                    activity.findViewById<EditText>(R.id.field_model).setText("openai/whisper-1-edited")
+                    assertEquals(View.GONE, resultView.visibility)
+                    assertEquals("", resultView.text.toString())
+                    assertTrue(saveButton.isEnabled)
+                    assertTrue(activity.findViewById<MaterialButton>(R.id.btn_test_connection).isEnabled)
+                }
+                runBlocking { withTimeout(5_000L) { phases[0].cancelled.await() } }
+                phases[0].gate.complete(ProbeResult.Ready)
+                scenario.onActivity { activity ->
+                    val resultView = activity.findViewById<TextView>(R.id.connection_result)
+                    assertEquals(View.GONE, resultView.visibility)
+                    assertEquals("", resultView.text.toString())
+
+                    // Phase 1: manual Test connection must not freeze form controls or Save settings.
+                    activity.findViewById<MaterialButton>(R.id.btn_test_connection).performClick()
+                }
+                runBlocking { withTimeout(5_000L) { phases[1].started.await() } }
+                scenario.onActivity { activity ->
+                    allSettingsInputIds().forEach { id ->
+                        assertTrue("Control $id must stay enabled during manual test", activity.findViewById<View>(id).isEnabled)
+                    }
+                    val saveButton = activity.findViewById<MaterialButton>(R.id.btn_settings_apply)
+                    assertEquals(activity.getString(R.string.settings_btn_apply), saveButton.text.toString())
+                    assertTrue(saveButton.isEnabled)
+                    assertFalse(activity.findViewById<MaterialButton>(R.id.btn_test_connection).isEnabled)
+                    val resultView = activity.findViewById<TextView>(R.id.connection_result)
+                    assertEquals(View.VISIBLE, resultView.visibility)
+                    assertEquals(activity.getString(R.string.testing_connection), resultView.text.toString())
+
+                    // Toggling a switch cancels the manual probe and hides diagnostics.
+                    activity.findViewById<MaterialSwitch>(R.id.switch_auto_record).isChecked = true
+                    assertEquals(View.GONE, resultView.visibility)
+                    assertTrue(activity.findViewById<MaterialButton>(R.id.btn_test_connection).isEnabled)
+                    assertTrue(saveButton.isEnabled)
+                }
+                runBlocking { withTimeout(5_000L) { phases[1].cancelled.await() } }
+                phases[1].gate.complete(ProbeResult.Unreachable)
+
+                // Phase 2: Save settings persists, announces success, and releases controls before slow probe finishes.
+                scenario.onActivity { activity ->
+                    activity.findViewById<MaterialButton>(R.id.btn_settings_apply).performClick()
+                }
+                runBlocking { withTimeout(5_000L) { phases[2].started.await() } }
+                assertTrue(
+                    "Expected Settings saved snackbar before slow post-save probe finishes",
+                    awaitCondition(5_000L) {
+                        var shown = false
+                        scenario.onActivity { activity ->
+                            val expected = activity.getString(R.string.successfully_set)
+                            shown = textViews(activity.window.decorView).any {
+                                it.isShown && it.text.toString() == expected
+                            }
+                        }
+                        shown
+                    },
+                )
+                scenario.onActivity { activity ->
+                    allSettingsInputIds().forEach { id ->
+                        assertTrue("Control $id must be enabled immediately after save", activity.findViewById<View>(id).isEnabled)
+                    }
+                    val saveButton = activity.findViewById<MaterialButton>(R.id.btn_settings_apply)
+                    assertEquals(activity.getString(R.string.settings_btn_apply), saveButton.text.toString())
+                    assertFalse(saveButton.isEnabled)
+                    assertFalse(activity.findViewById<MaterialButton>(R.id.btn_test_connection).isEnabled)
+                    val resultView = activity.findViewById<TextView>(R.id.connection_result)
+                    assertEquals(View.VISIBLE, resultView.visibility)
+                    assertEquals(activity.getString(R.string.testing_connection), resultView.text.toString())
+                }
+                val persisted = runBlocking { SettingsRepository.get(context).load() }
+                assertEquals("openai/whisper-1-edited", persisted.model)
+                assertTrue(persisted.autoRecord)
+
+                phases[2].gate.complete(ProbeResult.Ready)
+                assertTrue(
+                    "Expected Ready result after post-save probe finishes",
+                    awaitCondition(5_000L) {
+                        var ready = false
+                        scenario.onActivity { activity ->
+                            val resultView = activity.findViewById<TextView>(R.id.connection_result)
+                            ready = resultView.visibility == View.VISIBLE &&
+                                resultView.text.toString() == activity.getString(R.string.keyboard_ready) &&
+                                activity.findViewById<MaterialButton>(R.id.btn_test_connection).isEnabled
+                        }
+                        ready
+                    },
+                )
+                assertEquals(3, probeCall.get())
+            }
+        } finally {
+            phases.forEach { it.gate.complete(ProbeResult.Unreachable) }
+            MainActivity.availabilityFactory = originalAvailabilityFactory
+            runBlocking { SettingsRepository.get(context).save(dummyOpenRouterSettings) }
+        }
+    }
+
+    @Test fun settingsSaveFailureAndLoadRecoveryHandleDiagnosticsCleanly() {
+        val originalRepoFactory = MainActivity.repositoryFactory
+        val originalAvailabilityFactory = MainActivity.availabilityFactory
+        val probeCalls = AtomicInteger(0)
+        try {
+            // Part A: persistence failure reports settings_save_failed, does not hide controls, and runs no probe.
+            val saveCreds = InMemoryCredentialStore()
+            val saveRepo = SettingsRepository(
+                InMemoryPreferencesStore(),
+                saveCreds,
+                InMemoryCredentialStore(),
+            )
+            runBlocking { saveRepo.save(dummyOpenRouterSettings) }
+            saveCreds.failWrite = true
+            MainActivity.repositoryFactory = { saveRepo }
+            MainActivity.availabilityFactory = {
+                EndpointAvailability {
+                    probeCalls.incrementAndGet()
+                    ProbeResult.Ready
+                }
+            }
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                assertTrue(
+                    "Initial load diagnostics did not finish",
+                    awaitCondition(5_000L) {
+                        var done = false
+                        scenario.onActivity { activity ->
+                            val resultView = activity.findViewById<TextView>(R.id.connection_result)
+                            done = activity.findViewById<EditText>(R.id.field_endpoint).isEnabled &&
+                                resultView.text.toString() == activity.getString(R.string.keyboard_ready)
+                        }
+                        done
+                    },
+                )
+                val probesBeforeSave = probeCalls.get()
+                scenario.onActivity { activity ->
+                    activity.findViewById<EditText>(R.id.field_model).setText("openai/whisper-1-failed-save")
+                    activity.findViewById<MaterialButton>(R.id.btn_settings_apply).performClick()
+                }
+                assertTrue(
+                    "Expected save-failed snackbar",
+                    awaitCondition(5_000L) {
+                        var shown = false
+                        scenario.onActivity { activity ->
+                            val expected = activity.getString(R.string.settings_save_failed)
+                            shown = textViews(activity.window.decorView).any {
+                                it.isShown && it.text.toString() == expected
+                            }
+                        }
+                        shown
+                    },
+                )
+                scenario.onActivity { activity ->
+                    val savedMessage = activity.getString(R.string.successfully_set)
+                    assertFalse(textViews(activity.window.decorView).any { it.isShown && it.text.toString() == savedMessage })
+                    allSettingsInputIds().forEach { id ->
+                        assertTrue("Control $id must be re-enabled after save failure", activity.findViewById<View>(id).isEnabled)
+                    }
+                    val saveButton = activity.findViewById<MaterialButton>(R.id.btn_settings_apply)
+                    assertEquals(activity.getString(R.string.settings_btn_apply), saveButton.text.toString())
+                    assertTrue(saveButton.isEnabled)
+                    assertTrue(activity.findViewById<MaterialButton>(R.id.btn_test_connection).isEnabled)
+                    assertEquals(View.GONE, activity.findViewById<TextView>(R.id.connection_result).visibility)
+                    assertEquals(probesBeforeSave, probeCalls.get())
+                }
+            }
+
+            // Part B: load failure recovery enables blank form without running a probe or showing connection_result.
+            probeCalls.set(0)
+            val brokenRepo = SettingsRepository(
+                InMemoryPreferencesStore(),
+                InMemoryCredentialStore(value = "unreadable-key", failRead = true),
+                InMemoryCredentialStore(),
+            )
+            MainActivity.repositoryFactory = { brokenRepo }
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                assertTrue(
+                    "Expected load-failed recovery action",
+                    awaitCondition(5_000L) {
+                        var shown = false
+                        scenario.onActivity { activity ->
+                            val actionLabel = activity.getString(R.string.reenter_settings)
+                            shown = textViews(activity.window.decorView).any {
+                                it.isShown && it.text.toString().equals(actionLabel, ignoreCase = true)
+                            }
+                        }
+                        shown
+                    },
+                )
+                scenario.onActivity { activity ->
+                    assertFalse(activity.findViewById<EditText>(R.id.field_endpoint).isEnabled)
+                    assertEquals(View.GONE, activity.findViewById<TextView>(R.id.connection_result).visibility)
+                    val actionLabel = activity.getString(R.string.reenter_settings)
+                    val action = textViews(activity.window.decorView).first {
+                        it.isShown && it.text.toString().equals(actionLabel, ignoreCase = true)
+                    }
+                    assertTrue(action.performClick())
+                    allSettingsInputIds().forEach { id ->
+                        assertTrue("Control $id must be enabled after Re-enter", activity.findViewById<View>(id).isEnabled)
+                    }
+                    assertEquals("", activity.findViewById<EditText>(R.id.field_endpoint).text.toString())
+                    assertTrue(activity.findViewById<MaterialButton>(R.id.btn_settings_apply).isEnabled)
+                    assertTrue(activity.findViewById<MaterialButton>(R.id.btn_test_connection).isEnabled)
+                    assertEquals(View.GONE, activity.findViewById<TextView>(R.id.connection_result).visibility)
+                    assertEquals(0, probeCalls.get())
+                }
+            }
+        } finally {
+            MainActivity.repositoryFactory = originalRepoFactory
+            MainActivity.availabilityFactory = originalAvailabilityFactory
+        }
+    }
+
     @Test fun settingsAndKeyboardRenderLightAndDarkAtS10eWidth() {
         runBlocking { SettingsRepository.get(context).save(AppSettings(model = "openai/whisper-1", endpoint = "https://openrouter.ai/api/v1/audio/transcriptions", apiKey = "instrumentation-only-openrouter-key")) }
         for ((mode, label) in listOf(AppCompatDelegate.MODE_NIGHT_NO to "light", AppCompatDelegate.MODE_NIGHT_YES to "dark")) {
@@ -756,6 +1124,21 @@ class ExampleInstrumentedTest {
         is EditText -> listOf(view)
         is android.view.ViewGroup -> (0 until view.childCount).flatMap { editFields(view.getChildAt(it)) }
         else -> emptyList()
+    }
+
+    private fun textViews(view: View): List<TextView> = when (view) {
+        is TextView -> listOf(view)
+        is ViewGroup -> (0 until view.childCount).flatMap { textViews(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun awaitCondition(timeoutMs: Long = 5000L, predicate: () -> Boolean): Boolean {
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (predicate()) return true
+            android.os.SystemClock.sleep(25)
+        }
+        return predicate()
     }
 
     // Draw only dummy test data, inside the app's own instrumentation process.

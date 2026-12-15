@@ -20,6 +20,7 @@
 package com.example.whispertoinput
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -51,6 +52,8 @@ private const val MICROPHONE_PERMISSION_REQUEST_CODE = 200
 
 class MainActivity : AppCompatActivity() {
     private lateinit var repository: SettingsRepository
+    private lateinit var availability: EndpointAvailability
+    private lateinit var diagnostics: SettingsDiagnosticsController
     private lateinit var endpoint: TextInputEditText
     private lateinit var fallbackEndpoint: TextInputEditText
     private lateinit var fallbackModel: TextInputEditText
@@ -70,7 +73,6 @@ class MainActivity : AppCompatActivity() {
     private var loaded = false
     private var busy = false
     private var savedSettings: AppSettings? = null
-    private val availability = EndpointAvailability()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,7 +96,8 @@ class MainActivity : AppCompatActivity() {
         listOf(R.id.setup_heading, R.id.server_heading, R.id.fallback_server_heading, R.id.behavior_heading).forEach {
             ViewCompat.setAccessibilityHeading(findViewById(it), true)
         }
-        repository = SettingsRepository.get(applicationContext)
+        repository = repositoryFactory(applicationContext)
+        availability = availabilityFactory()
         endpoint = findViewById(R.id.field_endpoint)
         fallbackEndpoint = findViewById(R.id.field_fallback_endpoint)
         fallbackApiKey = findViewById(R.id.field_fallback_api_key)
@@ -122,6 +125,25 @@ class MainActivity : AppCompatActivity() {
         saveButton = findViewById(R.id.btn_settings_apply)
         testButton = findViewById(R.id.btn_test_connection)
         testResult = findViewById(R.id.connection_result)
+        diagnostics = SettingsDiagnosticsController(
+            scope = lifecycleScope,
+            inspect = { settings -> availability.inspect(settings, checkBoth = true) },
+            onCheckingChanged = { checking ->
+                if (checking) {
+                    testResult.visibility = View.VISIBLE
+                    testResult.setText(R.string.testing_connection)
+                }
+                refreshButtons()
+            },
+            onResult = { selection ->
+                testResult.visibility = View.VISIBLE
+                testResult.text = selection.settingsStatusText(this)
+            },
+            onError = {
+                testResult.visibility = View.VISIBLE
+                testResult.setText(R.string.endpoint_unreachable)
+            },
+        )
         listOf(endpoint, fallbackEndpoint, fallbackApiKey, fallbackModel, fallbackLanguage, model, language, apiKey).forEach { field ->
             field.doAfterTextChanged { invalidateDiagnostics(); refreshButtons() }
         }
@@ -163,28 +185,34 @@ class MainActivity : AppCompatActivity() {
         allowInsecure = allowInsecure.isChecked,
     )
 
+    private fun applySettingsToForm(settings: AppSettings) {
+        endpoint.setText(settings.endpoint)
+        fallbackEndpoint.setText(settings.fallbackEndpoint)
+        fallbackApiKey.setText(settings.fallbackApiKey)
+        fallbackModel.setText(settings.fallbackModel)
+        fallbackLanguage.setText(settings.fallbackLanguage)
+        model.setText(settings.model)
+        language.setText(settings.language)
+        apiKey.setText(settings.apiKey)
+        autoRecord.isChecked = settings.autoRecord
+        autoSwitch.isChecked = settings.autoSwitch
+        trailingSpace.isChecked = settings.trailingSpace
+        shiftEnter.isChecked = settings.showShiftEnter
+        allowInsecure.isChecked = settings.allowInsecure
+    }
+
     private fun loadSettings() {
         loaded = false
+        invalidateDiagnostics()
         setBusy(true)
         lifecycleScope.launch {
+            var loadedSettings: AppSettings? = null
             try {
                 val settings = repository.load()
-                endpoint.setText(settings.endpoint)
-                fallbackEndpoint.setText(settings.fallbackEndpoint)
-                fallbackApiKey.setText(settings.fallbackApiKey)
-                fallbackModel.setText(settings.fallbackModel)
-                fallbackLanguage.setText(settings.fallbackLanguage)
-                model.setText(settings.model)
-                language.setText(settings.language)
-                apiKey.setText(settings.apiKey)
-                autoRecord.isChecked = settings.autoRecord
-                autoSwitch.isChecked = settings.autoSwitch
-                trailingSpace.isChecked = settings.trailingSpace
-                shiftEnter.isChecked = settings.showShiftEnter
-                allowInsecure.isChecked = settings.allowInsecure
+                applySettingsToForm(settings)
                 savedSettings = settings
                 loaded = true
-                checkConnection(settings)
+                loadedSettings = settings
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -192,26 +220,18 @@ class MainActivity : AppCompatActivity() {
                     .setAction(R.string.reenter_settings) {
                         // Do not silently retry with empty credentials. Explicit recovery enables
                         // the form; the service still refuses unreadable settings until Save succeeds.
-                        val defaults = AppSettings()
-                        endpoint.setText(defaults.endpoint)
-                        fallbackEndpoint.setText("")
-                        fallbackApiKey.setText("")
-                        fallbackModel.setText(defaults.fallbackModel)
-                        fallbackLanguage.setText(defaults.fallbackLanguage)
-                        model.setText(defaults.model)
-                        language.setText(defaults.language)
-                        apiKey.setText("")
-                        autoRecord.isChecked = false
-                        autoSwitch.isChecked = false
-                        trailingSpace.isChecked = false
-                        shiftEnter.isChecked = false
-                        allowInsecure.isChecked = defaults.allowInsecure
+                        applySettingsToForm(AppSettings())
                         savedSettings = null
                         loaded = true
+                        invalidateDiagnostics()
                         setBusy(false)
                     }.show()
             } finally {
                 setBusy(false)
+            }
+            val settings = loadedSettings
+            if (settings != null && SettingsDiagnosticsController.shouldAutoCheck(settings)) {
+                diagnostics.start(settings)
             }
         }
     }
@@ -282,22 +302,27 @@ class MainActivity : AppCompatActivity() {
     private fun saveSettings() {
         if (!loaded || busy) return
         val settings = validatedForm() ?: return
+        invalidateDiagnostics()
         setBusy(true)
         lifecycleScope.launch {
+            var saved = false
             try {
                 // Repository persistence finishes before announcing success; keys are destination-bound.
                 repository.save(settings)
                 savedSettings = settings
-                checkConnection(settings)
-                Snackbar.make(findViewById(R.id.settings_root), R.string.successfully_set, Snackbar.LENGTH_SHORT).show()
+                saved = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: IllegalArgumentException) {
-                showMessage(R.string.settings_invalid)
             } catch (_: Exception) {
                 showMessage(R.string.settings_save_failed)
             } finally {
                 setBusy(false)
+            }
+            if (saved) {
+                Snackbar.make(findViewById(R.id.settings_root), R.string.successfully_set, Snackbar.LENGTH_SHORT).show()
+                if (SettingsDiagnosticsController.shouldAutoCheck(settings)) {
+                    diagnostics.start(settings)
+                }
             }
         }
     }
@@ -305,21 +330,13 @@ class MainActivity : AppCompatActivity() {
     private fun testConnection() {
         if (!loaded || busy) return
         val settings = validatedForm() ?: return
-        setBusy(true)
-        lifecycleScope.launch {
-            try { checkConnection(settings) } finally { setBusy(false) }
-        }
-    }
-
-    private suspend fun checkConnection(settings: AppSettings) {
-        testResult.visibility = View.VISIBLE
-        testResult.setText(R.string.testing_connection)
-        val result = availability.inspect(settings, checkBoth = true)
-        testResult.text = result.settingsStatusText(this)
+        diagnostics.start(settings)
     }
 
     private fun invalidateDiagnostics() {
-        testResult.visibility = View.GONE
+        diagnostics.cancel()
+        if (testResult.visibility != View.GONE) testResult.visibility = View.GONE
+        if (testResult.text.isNotEmpty()) testResult.text = ""
     }
 
     private fun setBusy(value: Boolean) {
@@ -332,7 +349,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshButtons() {
         saveButton.isEnabled = loaded && !busy && readForm() != savedSettings
-        testButton.isEnabled = loaded && !busy
+        testButton.isEnabled = loaded && !busy && !diagnostics.isChecking
     }
 
     private fun refreshSetupStatus() {
@@ -379,6 +396,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        internal var repositoryFactory: (Context) -> SettingsRepository = SettingsRepository::get
+        internal var availabilityFactory: () -> EndpointAvailability = { EndpointAvailability() }
+
         internal fun configureTopBar(toolbar: MaterialToolbar) {
             for (index in 0 until toolbar.childCount) {
                 val child = toolbar.getChildAt(index)
