@@ -128,7 +128,7 @@ class WhisperKeyboard {
             else if (keyboardStatus == KeyboardStatus.Idle) onSpaceBar()
         }
         buttonEnter?.setOnClickListener {
-            if (keyboardStatus == KeyboardStatus.Recording) tryStartTranscribing("\r\n")
+            if (keyboardStatus == KeyboardStatus.Recording) tryStartTranscribing("\n")
             else if (keyboardStatus == KeyboardStatus.Idle) onEnter()
         }
         buttonBackspace?.setBackspaceCallback(onButtonBackspace)

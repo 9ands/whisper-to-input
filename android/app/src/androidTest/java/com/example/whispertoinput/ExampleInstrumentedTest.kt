@@ -191,6 +191,63 @@ class ExampleInstrumentedTest {
         }
     }
 
+    @Test fun enterAndSpaceDuringRecordingPassNewlineAndSpaceSuffixes() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val suffixes = mutableListOf<String>()
+                var idleEnters = 0
+                var idleSpaces = 0
+                var retained = false
+                val keyboard = WhisperKeyboard()
+                val view = keyboard.setup(
+                    layoutInflater = activity.layoutInflater,
+                    onStartRecording = {},
+                    onCancelRecording = {},
+                    onStartTranscribing = { attachToEnd -> suffixes += attachToEnd },
+                    onCancelTranscribing = {},
+                    onButtonBackspace = {},
+                    onEnter = { idleEnters++ },
+                    onSpaceBar = { idleSpaces++ },
+                    onSwitchIme = {},
+                    onOpenSettings = {},
+                    shouldShowRetry = { retained },
+                )
+                val mic = view.findViewById<View>(R.id.btn_mic)
+                val enter = view.findViewById<View>(R.id.btn_enter)
+                val space = view.findViewById<View>(R.id.btn_space_bar)
+
+                keyboard.setEndpointStatus(EndpointStatus.Ready)
+                assertEquals(activity.getString(R.string.enter_key), enter.contentDescription)
+                assertEquals(activity.getString(R.string.desc_space_bar), space.contentDescription)
+                enter.performClick()
+                space.performClick()
+                assertEquals(1, idleEnters)
+                assertEquals(1, idleSpaces)
+                assertTrue(suffixes.isEmpty())
+
+                keyboard.tryStartRecording()
+                assertEquals(activity.getString(R.string.transcribe_enter), enter.contentDescription)
+                assertEquals(activity.getString(R.string.transcribe_space), space.contentDescription)
+                enter.performClick()
+                assertEquals(listOf("\n"), suffixes)
+                assertEquals(1, idleEnters)
+
+                retained = true
+                keyboard.showError("Could not reach the server.")
+                mic.performClick()
+                assertEquals(listOf("\n", ""), suffixes)
+
+                retained = false
+                keyboard.reset()
+                keyboard.tryStartRecording()
+                space.performClick()
+                assertEquals(listOf("\n", "", " "), suffixes)
+                assertEquals(1, idleSpaces)
+                keyboard.reset()
+            }
+        }
+    }
+
     @Test fun endpointChecksUpdateIdleStatusWithoutInterruptingRecordingOrErrors() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->

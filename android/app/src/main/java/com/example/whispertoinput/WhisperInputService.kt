@@ -174,6 +174,7 @@ class WhisperInputService : InputMethodService() {
                 session?.recordingFile?.delete()
                 session?.recordingFile = null
                 session?.audio = null
+                session?.suffix = ""
                 session?.dictationActive = false
                 if (session != null && isCurrentTarget(session)) {
                     showError("Recording failed. Please try again.")
@@ -356,6 +357,7 @@ class WhisperInputService : InputMethodService() {
         previous?.recordingFile?.delete()
         previous?.recordingFile = null
         previous?.audio = null
+        previous?.suffix = ""
         previous?.transcribing = false
         if (keyboardReady) {
             whisperKeyboard.setSensitiveInput(true)
@@ -385,6 +387,7 @@ class WhisperInputService : InputMethodService() {
         settingsJob?.cancel()
         settingsJob = null
         session.audio = null
+        session.suffix = ""
         session.recordingFile?.delete()
         session.recordingFile = recorder.start()
         if (session.recordingFile == null) {
@@ -420,11 +423,16 @@ class WhisperInputService : InputMethodService() {
         settingsJob?.cancel()
         settingsJob = null
         transcriptionJob?.cancel()
-        if (recorder.isRecording) {
+        val stoppingRecording = recorder.isRecording
+        if (stoppingRecording) {
             session.recordingFile = recorder.stop()
-            // Preserve the requested space across retries; Enter never submits the editor.
-            session.suffix = if (attachToEnd == " ") " " else ""
         }
+        // Preserve the requested space or newline across retries; Enter never submits the editor.
+        session.suffix = TranscriptionSuffix.resolveForTranscription(
+            currentSuffix = session.suffix,
+            isStoppingRecording = stoppingRecording,
+            attachToEnd = attachToEnd,
+        )
         val request = ++requestGeneration
         session.transcribing = true
         transcriptionJob = serviceScope.launch {
@@ -450,6 +458,7 @@ class WhisperInputService : InputMethodService() {
             if (audio == null || audio.isEmpty()) {
                 session.transcribing = false
                 session.dictationActive = false
+                session.suffix = ""
                 showError("No usable audio was recorded. Please record again.")
                 if (session.networkChangedDuringDictation || session.selectedSettings == null) {
                     checkEndpointsOnce(session)
@@ -485,6 +494,7 @@ class WhisperInputService : InputMethodService() {
                             if (committed) {
                                 session.transcribing = false
                                 session.audio = null
+                                session.suffix = ""
                                 session.dictationActive = false
                                 if (usedAlternative && alternative != null) {
                                     session.selectedSettings = alternative
@@ -562,6 +572,7 @@ class WhisperInputService : InputMethodService() {
             recordingFile?.delete()
             recordingFile = null
             audio = null
+            suffix = ""
             transcribing = false
             dictationActive = false
         }

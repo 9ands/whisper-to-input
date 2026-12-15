@@ -37,13 +37,28 @@ class EditorOperationsInstrumentedTest {
 
     @Test fun commitTranscriptionHandlesRejectionExceptionAndBlankSpeech() = onMain { view ->
         var accepted = false
+        val committedTexts = mutableListOf<String>()
         val connection = object : BaseInputConnection(view, true) {
-            override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean = accepted
+            override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+                if (accepted) committedTexts += text.toString()
+                return accepted
+            }
+            override fun performEditorAction(actionCode: Int): Boolean {
+                fail("commitTranscription must not invoke editor actions")
+                return false
+            }
+            override fun sendKeyEvent(event: KeyEvent): Boolean {
+                fail("commitTranscription must not send key events")
+                return false
+            }
         }
         assertFalse(EditorOperations.commitTranscription(connection, "recognized text"))
         accepted = true
         assertTrue(EditorOperations.commitTranscription(connection, "recognized text"))
+        assertTrue(EditorOperations.commitTranscription(connection, "recognized text\n"))
+        assertEquals(listOf("recognized text", "recognized text\n"), committedTexts)
         assertFalse(EditorOperations.commitTranscription(connection, " "))
+        assertFalse(EditorOperations.commitTranscription(connection, "\n"))
 
         val throwingConnection = object : BaseInputConnection(view, true) {
             override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean =

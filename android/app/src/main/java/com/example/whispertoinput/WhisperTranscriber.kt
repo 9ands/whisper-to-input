@@ -69,11 +69,11 @@ class WhisperTranscriber {
                         coroutineContext.ensureActive()
                         // The service retains the bytes until insertion succeeds or the user
                         // discards/leaves the editor. HTTP success alone must not lose the audio.
-                        val formatted = outcome.text + when {
-                            attachToEnd.isNotEmpty() -> attachToEnd
-                            settings.trailingSpace -> " "
-                            else -> ""
-                        }
+                        val formatted = TranscriptionSuffix.append(
+                            text = outcome.text,
+                            attachToEnd = attachToEnd,
+                            trailingSpace = settings.trailingSpace,
+                        )
                         TranscriptionOutcome(formatted, outcome.usedAlternative)
                     }
                 } catch (e: CancellationException) {
