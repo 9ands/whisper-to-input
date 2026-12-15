@@ -140,6 +140,10 @@
     <string name="endpoint_http_error">Server returned HTTP %1$d.</string>
     <string name="endpoint_model_missing">Connected, but model “%1$s” is not on the server.</string>
     <string name="endpoint_invalid_response">Connected, but the server returned an invalid model list.</string>
+    <string name="endpoint_both_ready">Ready. Primary and fallback endpoints are available.</string>
+    <string name="endpoint_pair_status">Primary: %1$s\nFallback: %2$s</string>
+    <string name="endpoint_unverified_detail">%1$s Dictation available.</string>
+    <string name="endpoint_pair_dictation_available">%1$s\nDictation available.</string>
     <string name="endpoint_both_failed">Primary: %1$s Fallback: %2$s</string>
     <string name="endpoint_unavailable">Endpoint(s) unavailable.</string>
     <string name="endpoint_probe_timeout">Endpoint probe timeout.</string>

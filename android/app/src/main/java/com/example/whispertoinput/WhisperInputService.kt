@@ -318,7 +318,9 @@ class WhisperInputService : InputMethodService() {
             !result.usingFallback && result.selectedProbe != ProbeResult.Ready -> EndpointStatus.Unverified
             result.usingFallback -> EndpointStatus.ReadyFallback
             else -> EndpointStatus.Ready
-        }, result?.statusText(this) ?: getString(R.string.settings_load_failed))
+        }, if (selected == null) {
+            result?.unavailableDetail(this) ?: getString(R.string.settings_load_failed)
+        } else null)
     }
 
     private fun alternativeEndpointFor(session: EditorSession): AppSettings? {

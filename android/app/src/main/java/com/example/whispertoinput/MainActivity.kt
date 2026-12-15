@@ -315,7 +315,7 @@ class MainActivity : AppCompatActivity() {
         testResult.visibility = View.VISIBLE
         testResult.setText(R.string.testing_connection)
         val result = availability.inspect(settings, checkBoth = true)
-        testResult.text = result.statusText(this)
+        testResult.text = result.settingsStatusText(this)
     }
 
     private fun invalidateDiagnostics() {
