@@ -361,6 +361,62 @@ class ExampleInstrumentedTest {
         }
     }
 
+    @Test fun customErrorStatusPreservesHeightKeepsMicEnabledAndResetsCleanly() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                var recordings = 0
+                val keyboard = WhisperKeyboard()
+                val view = keyboard.setup(
+                    inflaterForFontScale(activity, 1.0f),
+                    { recordings++ }, {}, {}, {}, {}, {}, {}, {}, {},
+                    { false },
+                )
+                val status = view.findViewById<TextView>(R.id.label_status)
+                val hint = view.findViewById<TextView>(R.id.label_hint)
+                val mic = view.findViewById<ImageButton>(R.id.btn_mic)
+                val cancel = view.findViewById<View>(R.id.btn_cancel)
+
+                keyboard.setEndpointStatus(EndpointStatus.Ready)
+                val readyHeight = measureKeyboardAtWidth(view, 1080)
+
+                keyboard.showError(
+                    activity.getString(R.string.keyboard_mic_permission_hint),
+                    R.string.microphone_needed,
+                )
+                assertEquals(activity.getString(R.string.microphone_needed), status.text.toString())
+                assertEquals(activity.getString(R.string.keyboard_mic_permission_hint), hint.text.toString())
+                assertTrue(mic.isEnabled)
+                assertEquals(View.INVISIBLE, cancel.visibility)
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                // Default showError must reset the custom status back to keyboard_error.
+                keyboard.showError("Could not reach the server.")
+                assertEquals(activity.getString(R.string.keyboard_error), status.text.toString())
+                assertEquals("Could not reach the server.", hint.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                // Sensitive fields must still suppress custom-status errors.
+                keyboard.setSensitiveInput(true)
+                keyboard.showError(
+                    activity.getString(R.string.keyboard_mic_permission_hint),
+                    R.string.microphone_needed,
+                )
+                assertSensitiveMicState(activity, view)
+
+                keyboard.setSensitiveInput(false)
+                keyboard.setEndpointStatus(EndpointStatus.Ready)
+                keyboard.showError(
+                    activity.getString(R.string.keyboard_mic_permission_hint),
+                    R.string.microphone_needed,
+                )
+                assertTrue(mic.performClick())
+                assertEquals(1, recordings)
+                assertEquals(activity.getString(R.string.recording), status.text.toString())
+                keyboard.reset()
+            }
+        }
+    }
+
     @Test fun sensitiveInputKeepsDisabledMicrophoneIconAcrossEndpointAndErrorStates() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->

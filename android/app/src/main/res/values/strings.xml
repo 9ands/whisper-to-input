@@ -161,6 +161,9 @@
     <string name="keyboard_sensitive">Dictation disabled.</string>
     <string name="keyboard_sensitive_hint">Voice input is unavailable in password fields.</string>
     <string name="keyboard_error">Could not transcribe.</string>
+    <string name="keyboard_mic_permission_hint">Tap the microphone to allow access in settings.</string>
+    <string name="settings_open_failed">Could not open settings.</string>
+    <string name="settings_open_failed_hint">Open Whisper To Input from your app launcher.</string>
     <string name="stop_speech_to_text">Stop recording and transcribe.</string>
     <string name="cancel_dictation">Cancel dictation.</string>
     <string name="keyboard_retry_hint">Tap retry or cancel · %1$s</string>
