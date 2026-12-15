@@ -50,6 +50,21 @@ class TranscriptionProtocolTest {
         assertNull(request(AppSettings(model = "whisper-1", endpoint = "https://example.test/v1")).header("Authorization"))
     }
 
+    @Test fun customReverseProxyPathsAndQueriesArePreservedVerbatim() {
+        val cases = listOf(
+            "https://example.test:8443/custom/transcribe",
+            "https://example.test/transcribe?tenant=a%20b&tenant=c",
+            "https://example.test/transcribe/",
+            "https://example.test/asr",
+            "https://example.test/v1/custom-stt",
+            "http://gx10:8020/custom",
+        )
+        for (endpoint in cases) {
+            val built = request(AppSettings(model = "whisper-1", endpoint = endpoint, allowInsecure = true))
+            assertEquals("verbatim url for $endpoint", endpoint, built.url.toString())
+        }
+    }
+
     @Test fun blankLanguageOmitsLanguageForAutomaticDetection() {
         val buffer = Buffer()
         request(AppSettings(model = "whisper-1", endpoint = "http://gx10:8020/v1/audio/transcriptions", language = "", allowInsecure = true)).body!!.writeTo(buffer)

@@ -13,6 +13,7 @@ class EndpointStatusTest {
         override val invalidResponse = "Connected, but the server returned an invalid model list."
         override val invalidEndpoint =
             "Enter a valid HTTP or HTTPS endpoint URL, without credentials or fragment."
+        override val discoverySkipped = "Custom endpoint path; model discovery skipped."
         override fun httpError(code: Int) = "Server returned HTTP $code."
         override fun modelMissing(model: String) =
             "Connected, but model “$model” is not on the server."
@@ -72,6 +73,13 @@ class EndpointStatusTest {
             ),
         )
         assertEquals(
+            "Custom endpoint path; model discovery skipped. Dictation available.",
+            EndpointStatusFormatter.formatSettingsStatus(
+                EndpointSelection(primarySettings, ProbeResult.DiscoverySkipped),
+                strings,
+            ),
+        )
+        assertEquals(
             "Server returned HTTP 401.",
             EndpointStatusFormatter.formatSettingsStatus(
                 EndpointSelection(null, ProbeResult.HttpError(401)),
@@ -123,6 +131,7 @@ class EndpointStatusTest {
             ProbeResult.InvalidResponse to
                 "Connected, but the server returned an invalid model list.",
             ProbeResult.HttpError(404) to "Server returned HTTP 404.",
+            ProbeResult.DiscoverySkipped to "Custom endpoint path; model discovery skipped.",
             ProbeResult.InvalidEndpoint to strings.invalidEndpoint,
         )
         for ((fallbackResult, expectedFallback) in cases) {
@@ -148,6 +157,7 @@ class EndpointStatusTest {
             ProbeResult.InvalidResponse to
                 "Connected, but the server returned an invalid model list.",
             ProbeResult.HttpError(404) to "Server returned HTTP 404.",
+            ProbeResult.DiscoverySkipped to "Custom endpoint path; model discovery skipped.",
             ProbeResult.InvalidEndpoint to strings.invalidEndpoint,
         )
         for ((primaryResult, expectedPrimary) in cases) {
@@ -180,6 +190,14 @@ class EndpointStatusTest {
                     ProbeResult.Unreachable,
                     ProbeResult.HttpError(404),
                 ),
+                strings,
+            ),
+        )
+        assertEquals(
+            "Primary: Custom endpoint path; model discovery skipped.\n" +
+                "Fallback: Cannot reach the server.\nDictation available.",
+            EndpointStatusFormatter.formatSettingsStatus(
+                EndpointSelection(dualSettings, ProbeResult.DiscoverySkipped, ProbeResult.Unreachable),
                 strings,
             ),
         )

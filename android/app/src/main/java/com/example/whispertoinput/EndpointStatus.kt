@@ -9,6 +9,7 @@ internal interface EndpointStatusStrings {
     val unreachable: String
     val invalidResponse: String
     val invalidEndpoint: String
+    val discoverySkipped: String
     fun httpError(code: Int): String
     fun modelMissing(model: String): String
     fun unverifiedDetail(detail: String): String
@@ -26,6 +27,7 @@ internal object EndpointStatusFormatter {
         is ProbeResult.ModelMissing -> strings.modelMissing(result.model)
         ProbeResult.InvalidResponse -> strings.invalidResponse
         ProbeResult.InvalidEndpoint -> strings.invalidEndpoint
+        ProbeResult.DiscoverySkipped -> strings.discoverySkipped
     }
 
     fun formatSettingsStatus(selection: EndpointSelection, strings: EndpointStatusStrings): String {
@@ -76,6 +78,7 @@ private class ContextEndpointStatusStrings(private val context: Context) : Endpo
     override val unreachable: String get() = context.getString(R.string.endpoint_unreachable)
     override val invalidResponse: String get() = context.getString(R.string.endpoint_invalid_response)
     override val invalidEndpoint: String get() = context.getString(R.string.invalid_endpoint)
+    override val discoverySkipped: String get() = context.getString(R.string.endpoint_discovery_skipped)
     override fun httpError(code: Int): String = context.getString(R.string.endpoint_http_error, code)
     override fun modelMissing(model: String): String = context.getString(R.string.endpoint_model_missing, model)
     override fun unverifiedDetail(detail: String): String =

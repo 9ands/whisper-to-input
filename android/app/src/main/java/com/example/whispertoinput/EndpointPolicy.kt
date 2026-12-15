@@ -6,7 +6,7 @@ import java.net.URI
 
 data class ResolvedEndpoint(
     val transcriptionUrl: HttpUrl,
-    val modelsUrl: HttpUrl,
+    val modelsUrl: HttpUrl?,
 )
 
 internal enum class EndpointUrlError(val message: String) {
@@ -26,6 +26,8 @@ object EndpointPolicy {
     private val CREDENTIAL_PARAMETERS = setOf(
         "key", "api_key", "apikey", "token", "access_token", "authorization", "password"
     )
+    private val API_VERSION_SEGMENT =
+        Regex("v[0-9]+(?:\\.[0-9]+)*(?:(?:alpha|beta)[0-9]*)?", RegexOption.IGNORE_CASE)
 
     internal fun isValidApiKey(apiKey: String): Boolean =
         apiKey.length <= MAX_API_KEY_LENGTH && apiKey.all { it.code in 33..126 }
@@ -91,12 +93,19 @@ object EndpointPolicy {
                 trimmed.removeSuffix("/audio").trimEnd('/')
             trimmed.endsWith("/models") ->
                 trimmed.removeSuffix("/models").trimEnd('/')
-            else -> trimmed
+            isOpenAiBasePath(trimmed) -> trimmed
+            else -> return ResolvedEndpoint(transcriptionUrl = url, modelsUrl = null)
         }
         return ResolvedEndpoint(
             transcriptionUrl = url.newBuilder().encodedPath("$basePath/audio/transcriptions").build(),
             modelsUrl = url.newBuilder().encodedPath("$basePath/models").build(),
         )
+    }
+
+    private fun isOpenAiBasePath(trimmedPath: String): Boolean {
+        val lastSegment = trimmedPath.substringAfterLast('/')
+        return lastSegment.equals("openai", ignoreCase = true) ||
+            API_VERSION_SEGMENT.matches(lastSegment)
     }
 }
 

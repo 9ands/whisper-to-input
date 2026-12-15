@@ -26,11 +26,12 @@ internal sealed class ProbeResult {
     data class ModelMissing(val model: String) : ProbeResult()
     object InvalidResponse : ProbeResult()
     object InvalidEndpoint : ProbeResult()
+    object DiscoverySkipped : ProbeResult()
 
     /** Model discovery is optional; only these diagnostic failures permit an upload attempt. */
     val permitsTranscription: Boolean
         get() = this == Ready || this is ModelMissing || this == InvalidResponse ||
-            (this is HttpError && code in setOf(404, 405))
+            this == DiscoverySkipped || (this is HttpError && code in setOf(404, 405))
 }
 
 internal data class EndpointSelection(
@@ -112,6 +113,7 @@ internal class EndpointProbe(
     suspend fun check(settings: AppSettings): ProbeResult {
         try {
             val models = EndpointPolicy.resolve(settings).modelsUrl
+                ?: return ProbeResult.DiscoverySkipped
             val request = Request.Builder().url(models).get()
                 .header("Connection", "close")
                 .apply {

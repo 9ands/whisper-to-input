@@ -74,7 +74,7 @@ The app sends an OpenAI-compatible multipart request with `file`, `model`, `resp
 | Language | `en`, or blank for detection | `en` (this model is English only) |
 | API key | Your provider's API key | Your server's key, or blank if none is required |
 
-These are configuration examples, not bundled services. Use the exact model ID and URL supplied by your provider. This fork implements the multipart transcription API; upstream's separate `/asr` backend mode, NIM-specific OGG mode, and Chinese text conversion options are not included.
+These are configuration examples, not bundled services. Use the exact model ID and URL supplied by your provider. Standard OpenAI-compatible base URLs (such as host roots, `/v1` or `/v1beta/openai`, `/audio`, or `/models`) automatically resolve to `.../audio/transcriptions` and `.../models`; custom reverse-proxy or non-standard paths are sent as configured and skip `/models` discovery. This fork implements the multipart transcription API; upstream's separate `/asr` backend mode, NIM-specific OGG mode, and Chinese text conversion options are not included.
 
 For a private server that only supports HTTP, enable **Allow unsecure HTTP** explicitly and leave its API key empty. This setting applies to both main and fallback hosts. HTTP exposes audio and responses to the network; use HTTPS whenever possible, or a trusted private network/encrypted VPN. Keys are never sent over HTTP. A hostname must resolve from the Android device itself; `localhost` means the phone, not your server.
 

@@ -325,9 +325,42 @@ class EndpointAvailabilityTest {
         assertEquals(ProbeResult.InvalidResponse, defaultProbe.check(settings(server)))
     }
 
+    @Test fun probeSkipsModelDiscoveryForCustomReverseProxyPaths() = runBlocking {
+        val server = server()
+        val probe = EndpointProbe(client())
+        for (path in listOf("/custom/transcribe", "/transcribe", "/asr", "/v1/custom-stt")) {
+            val customSettings = AppSettings(
+                model = "whisper-1",
+                endpoint = server.url(path).newBuilder().host("gx10").build().toString(),
+                allowInsecure = true,
+            )
+            assertEquals(ProbeResult.DiscoverySkipped, probe.check(customSettings))
+            val selection = EndpointAvailability(probe::check).inspect(customSettings, checkBoth = true)
+            assertEquals(customSettings, selection.selected)
+            assertEquals(ProbeResult.DiscoverySkipped, selection.primary)
+            assertEquals(ProbeResult.DiscoverySkipped, selection.selectedProbe)
+            assertFalse(selection.usingFallback)
+        }
+        assertEquals(0, server.requestCount)
+
+        // Policy violations on custom paths are still rejected before skipping discovery.
+        val insecureWithKey = AppSettings(
+            model = "whisper-1",
+            endpoint = server.url("/custom/transcribe").newBuilder().host("gx10").build().toString(),
+            apiKey = "secret",
+            allowInsecure = true,
+        )
+        assertEquals(ProbeResult.InvalidEndpoint, probe.check(insecureWithKey))
+        assertEquals(
+            ProbeResult.InvalidEndpoint,
+            probe.check(insecureWithKey.copy(apiKey = "", allowInsecure = false)),
+        )
+        assertEquals(0, server.requestCount)
+    }
+
     @Test fun selectionPrefersVerifiedThenUnverifiedEndpoints() = runBlocking {
         for (result in listOf(ProbeResult.HttpError(404), ProbeResult.HttpError(405),
-            ProbeResult.InvalidResponse, ProbeResult.ModelMissing("alias"))) {
+            ProbeResult.InvalidResponse, ProbeResult.ModelMissing("alias"), ProbeResult.DiscoverySkipped)) {
             for (fallback in listOf(ProbeResult.Ready, ProbeResult.Timeout, result)) {
                 val selection = EndpointAvailability {
                     if (it.endpoint == settings.endpoint) result else fallback

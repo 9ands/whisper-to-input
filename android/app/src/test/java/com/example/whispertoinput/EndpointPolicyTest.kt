@@ -72,6 +72,8 @@ class EndpointPolicyTest {
             Triple("http://192.168.1.10:8020///", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
             Triple("http://192.168.1.10:8020/v1", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
             Triple("http://192.168.1.10:8020/v1/", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
+            Triple("http://192.168.1.10:8020/v2", "http://192.168.1.10:8020/v2/audio/transcriptions", "http://192.168.1.10:8020/v2/models"),
+            Triple("http://192.168.1.10:8020/v1beta", "http://192.168.1.10:8020/v1beta/audio/transcriptions", "http://192.168.1.10:8020/v1beta/models"),
             Triple("http://192.168.1.10:8020/v1/audio", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
             Triple("http://192.168.1.10:8020/v1/audio/", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
             Triple("http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/audio/transcriptions", "http://192.168.1.10:8020/v1/models"),
@@ -83,17 +85,45 @@ class EndpointPolicyTest {
             Triple("https://openrouter.ai/api/v1/audio/transcriptions", "https://openrouter.ai/api/v1/audio/transcriptions", "https://openrouter.ai/api/v1/models"),
             Triple("https://api.groq.com/openai/v1/", "https://api.groq.com/openai/v1/audio/transcriptions", "https://api.groq.com/openai/v1/models"),
             Triple("https://generativelanguage.googleapis.com/v1beta/openai", "https://generativelanguage.googleapis.com/v1beta/openai/audio/transcriptions", "https://generativelanguage.googleapis.com/v1beta/openai/models"),
+            Triple("https://generativelanguage.googleapis.com/v1beta/openai/", "https://generativelanguage.googleapis.com/v1beta/openai/audio/transcriptions", "https://generativelanguage.googleapis.com/v1beta/openai/models"),
+            Triple("https://example.test/openai", "https://example.test/openai/audio/transcriptions", "https://example.test/openai/models"),
+            Triple("http://server/prefix/v1/audio/transcriptions", "http://server/prefix/v1/audio/transcriptions", "http://server/prefix/v1/models"),
             Triple("https://example.test/audio/transcriptions", "https://example.test/audio/transcriptions", "https://example.test/models"),
             Triple("https://example.test/audio", "https://example.test/audio/transcriptions", "https://example.test/models"),
             Triple("https://example.test/models", "https://example.test/audio/transcriptions", "https://example.test/models"),
-            Triple("https://example.test/my-audio", "https://example.test/my-audio/audio/transcriptions", "https://example.test/my-audio/models"),
-            Triple("https://example.test/not-models", "https://example.test/not-models/audio/transcriptions", "https://example.test/not-models/models"),
+            Triple("https://example.test/my-audio/v1", "https://example.test/my-audio/v1/audio/transcriptions", "https://example.test/my-audio/v1/models"),
+            Triple("https://example.test/not-models/v1", "https://example.test/not-models/v1/audio/transcriptions", "https://example.test/not-models/v1/models"),
+            Triple("https://example.test/openai/deployments/whisper/audio/transcriptions?api-version=2024-06-01", "https://example.test/openai/deployments/whisper/audio/transcriptions?api-version=2024-06-01", "https://example.test/openai/deployments/whisper/models?api-version=2024-06-01"),
             Triple("https://example.test/my%20api/v1?tenant=a%20b&tenant=c", "https://example.test/my%20api/v1/audio/transcriptions?tenant=a%20b&tenant=c", "https://example.test/my%20api/v1/models?tenant=a%20b&tenant=c"),
         )
         for ((input, expectedTranscription, expectedModels) in cases) {
             val resolved = EndpointPolicy.resolve(input, allowInsecure = true)
             assertEquals("transcription for $input", expectedTranscription, resolved.transcriptionUrl.toString())
-            assertEquals("models for $input", expectedModels, resolved.modelsUrl.toString())
+            assertEquals("models for $input", expectedModels, resolved.modelsUrl?.toString())
+        }
+    }
+
+    @Test fun preservesCustomReverseProxyAndNonStandardPathsWithoutDerivingModelsUrl() {
+        val customUrls = listOf(
+            "https://example.test:8443/custom/transcribe",
+            "https://example.test/transcribe",
+            "https://example.test/transcribe/",
+            "https://example.test/asr",
+            "https://example.test/v1/custom-stt",
+            "https://example.test/v1/audio/translations",
+            "http://gx10:8020/custom",
+            "https://example.test/my-audio",
+            "https://example.test/not-models",
+            "https://example.test/my-v1",
+            "https://example.test/v1-stt",
+            "https://example.test/my-openai",
+            "https://example.test/not-audio/transcriptions",
+            "https://example.test/custom%20path/transcribe?tenant=a%20b&tenant=c",
+        )
+        for (input in customUrls) {
+            val resolved = EndpointPolicy.resolve(input, allowInsecure = true)
+            assertEquals("transcription for $input", input, resolved.transcriptionUrl.toString())
+            assertNull("modelsUrl must be null for $input", resolved.modelsUrl)
         }
     }
 }

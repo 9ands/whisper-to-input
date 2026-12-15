@@ -67,6 +67,21 @@ class TranscriptionClientTest {
         assertTrue(payload.contains("\r\n\r\nen\r\n"))
     }
 
+    @Test fun transcribePostsDirectlyToCustomReverseProxyPath() = runBlocking {
+        for (path in listOf("/custom/transcribe", "/custom/transcribe/", "/v1/custom-stt?tenant=test")) {
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("{\"text\":\"custom ok\"}"))
+            val target = AppSettings(
+                model = "whisper-1",
+                endpoint = server.url(path).newBuilder().host("gx10").build().toString(),
+                allowInsecure = true,
+            )
+            assertEquals("custom ok", TranscriptionClient(httpClient()).transcribe(target, audio(), "audio/mp4"))
+            val request = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertEquals("POST", request.method)
+            assertEquals(path, request.path)
+        }
+    }
+
     @Test fun timedOutInMemoryRecordingCanBeResentWithoutAFile() = runBlocking {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
         server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("{\"text\":\"resent recording\"}"))
