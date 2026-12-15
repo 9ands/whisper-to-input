@@ -49,11 +49,27 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private const val MICROPHONE_PERMISSION_REQUEST_CODE = 200
+private const val PREF_LEGACY_MICROPHONE_REQUESTED = "microphone_requested"
+private const val PREF_MICROPHONE_PERMANENTLY_DENIED = "microphone_permanently_denied"
+private const val STATE_MIC_SESSION_PERMANENTLY_DENIED = "mic_session_permanently_denied"
+private const val STATE_MIC_UNPROMPTED_DENIALS = "mic_unprompted_denials"
+private const val STATE_MIC_PENDING_REQUEST = "mic_pending_request"
+private const val STATE_MIC_RATIONALE_BEFORE_REQUEST = "mic_rationale_before_request"
+private const val STATE_MIC_AWAITING_APP_SETTINGS_RETURN = "mic_awaiting_app_settings_return"
+
+internal interface MicrophonePermissionHost {
+    fun isGranted(): Boolean
+    fun shouldShowRationale(): Boolean
+    fun requestPermission(requestCode: Int)
+    fun openAppSettings(): Boolean
+}
 
 class MainActivity : AppCompatActivity() {
     private lateinit var repository: SettingsRepository
     private lateinit var availability: EndpointAvailability
     private lateinit var diagnostics: SettingsDiagnosticsController
+    private lateinit var permissionHost: MicrophonePermissionHost
+    private lateinit var permissionState: MicrophonePermissionState
     private lateinit var endpoint: TextInputEditText
     private lateinit var fallbackEndpoint: TextInputEditText
     private lateinit var fallbackModel: TextInputEditText
@@ -98,6 +114,15 @@ class MainActivity : AppCompatActivity() {
         }
         repository = repositoryFactory(applicationContext)
         availability = availabilityFactory()
+        permissionHost = microphonePermissionHostFactory(this)
+        permissionState = MicrophonePermissionState(
+            persistedPermanentlyDenied = getPreferences(MODE_PRIVATE).getBoolean(PREF_MICROPHONE_PERMANENTLY_DENIED, false),
+            sessionPermanentlyDenied = savedInstanceState?.getBoolean(STATE_MIC_SESSION_PERMANENTLY_DENIED, false) ?: false,
+            unpromptedDenials = savedInstanceState?.getInt(STATE_MIC_UNPROMPTED_DENIALS, 0) ?: 0,
+            pendingRequest = savedInstanceState?.getBoolean(STATE_MIC_PENDING_REQUEST, false) ?: false,
+            rationaleBeforeRequest = savedInstanceState?.getBoolean(STATE_MIC_RATIONALE_BEFORE_REQUEST, false) ?: false,
+            awaitingAppSettingsReturn = savedInstanceState?.getBoolean(STATE_MIC_AWAITING_APP_SETTINGS_RETURN, false) ?: false,
+        )
         endpoint = findViewById(R.id.field_endpoint)
         fallbackEndpoint = findViewById(R.id.field_fallback_endpoint)
         fallbackApiKey = findViewById(R.id.field_fallback_api_key)
@@ -166,7 +191,19 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        refreshSetupStatus()
+        refreshSetupStatus(returnedFromSystemScreen = true)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::permissionState.isInitialized) {
+            val snapshot = permissionState.snapshot()
+            outState.putBoolean(STATE_MIC_SESSION_PERMANENTLY_DENIED, snapshot.sessionPermanentlyDenied)
+            outState.putInt(STATE_MIC_UNPROMPTED_DENIALS, snapshot.unpromptedDenials)
+            outState.putBoolean(STATE_MIC_PENDING_REQUEST, snapshot.pendingRequest)
+            outState.putBoolean(STATE_MIC_RATIONALE_BEFORE_REQUEST, snapshot.rationaleBeforeRequest)
+            outState.putBoolean(STATE_MIC_AWAITING_APP_SETTINGS_RETURN, snapshot.awaitingAppSettingsReturn)
+        }
     }
 
     private fun readForm() = AppSettings(
@@ -310,12 +347,25 @@ class MainActivity : AppCompatActivity() {
         testButton.isEnabled = loaded && !busy && !diagnostics.isChecking
     }
 
-    private fun refreshSetupStatus() {
-        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    private fun refreshSetupStatus(returnedFromSystemScreen: Boolean = false) {
+        val granted = permissionHost.isGranted()
+        val shouldShowRationale = if (granted) false else permissionHost.shouldShowRationale()
+        permissionState.syncStatus(
+            isGranted = granted,
+            shouldShowRationale = shouldShowRationale,
+            returnedFromSystemScreen = returnedFromSystemScreen,
+        )
+        persistMicrophonePermissionState()
         findViewById<TextView>(R.id.microphone_status).setText(if (granted) R.string.microphone_allowed else R.string.microphone_needed)
         findViewById<MaterialButton>(R.id.btn_permission).apply {
             isEnabled = !granted
-            setText(if (granted) R.string.microphone_ready else R.string.grant_microphone_permission)
+            setText(
+                when {
+                    granted -> R.string.microphone_ready
+                    permissionState.shouldOpenAppSettings -> R.string.open_app_settings
+                    else -> R.string.grant_microphone_permission
+                },
+            )
         }
         val manager = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
         val enabled = manager.enabledInputMethodList.any {
@@ -327,26 +377,82 @@ class MainActivity : AppCompatActivity() {
 
     @Suppress("UNUSED_PARAMETER")
     fun onRequestMicrophonePermission(view: View) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return
-        val asked = getPreferences(MODE_PRIVATE).getBoolean("microphone_requested", false)
-        if (asked && !ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)) {
-            openSystemScreen(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-        } else {
-            getPreferences(MODE_PRIVATE).edit().putBoolean("microphone_requested", true).apply()
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), MICROPHONE_PERMISSION_REQUEST_CODE)
+        val granted = permissionHost.isGranted()
+        val shouldShowRationale = if (granted) false else permissionHost.shouldShowRationale()
+        val action = permissionState.onRequestButtonClick(
+            isGranted = granted,
+            shouldShowRationale = shouldShowRationale,
+        )
+        persistMicrophonePermissionState()
+        when (action) {
+            MicrophonePermissionAction.NONE -> refreshSetupStatus()
+            MicrophonePermissionAction.REQUEST_SYSTEM_PERMISSION ->
+                permissionHost.requestPermission(MICROPHONE_PERMISSION_REQUEST_CODE)
+            MicrophonePermissionAction.OPEN_APP_SETTINGS -> openAppSettings()
         }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == MICROPHONE_PERMISSION_REQUEST_CODE) {
-            refreshSetupStatus()
-            if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) showMessage(R.string.mic_permission_required)
+            val result = MicrophonePermissionState.parsePermissionResult(
+                targetPermission = Manifest.permission.RECORD_AUDIO,
+                permissions = permissions,
+                grantResults = grantResults,
+                grantedValue = PackageManager.PERMISSION_GRANTED,
+            )
+            val granted = permissionHost.isGranted()
+            val shouldShowRationale = if (granted) false else permissionHost.shouldShowRationale()
+            val outcome = permissionState.onRequestResult(
+                result = result,
+                isGranted = granted,
+                shouldShowRationale = shouldShowRationale,
+            )
+            persistMicrophonePermissionState()
+            refreshSetupStatus(returnedFromSystemScreen = false)
+            when (outcome) {
+                MicrophonePermissionOutcome.GRANTED,
+                MicrophonePermissionOutcome.CANCELLED -> Unit
+                MicrophonePermissionOutcome.DENIED_CAN_ASK_AGAIN ->
+                    showMessage(R.string.mic_permission_required)
+                MicrophonePermissionOutcome.DENIED_MAY_REQUIRE_SETTINGS,
+                MicrophonePermissionOutcome.PERMANENTLY_DENIED ->
+                    showPermissionSettingsMessage()
+            }
         }
     }
 
-    private fun openSystemScreen(intent: Intent) {
-        try { startActivity(intent) } catch (_: Exception) { showMessage(R.string.system_screen_unavailable) }
+    private fun persistMicrophonePermissionState() {
+        val prefs = getPreferences(MODE_PRIVATE)
+        val permanentlyDenied = permissionState.persistedPermanentlyDenied
+        val hasLegacy = prefs.contains(PREF_LEGACY_MICROPHONE_REQUESTED)
+        if (!hasLegacy && prefs.getBoolean(PREF_MICROPHONE_PERMANENTLY_DENIED, false) == permanentlyDenied) {
+            return
+        }
+        prefs.edit()
+            .putBoolean(PREF_MICROPHONE_PERMANENTLY_DENIED, permanentlyDenied)
+            .remove(PREF_LEGACY_MICROPHONE_REQUESTED)
+            .apply()
+    }
+
+    private fun openAppSettings() {
+        if (permissionHost.openAppSettings()) {
+            permissionState.onAppSettingsOpened()
+        }
+    }
+
+    private fun openSystemScreen(intent: Intent): Boolean = try {
+        startActivity(intent)
+        true
+    } catch (_: Exception) {
+        showMessage(R.string.system_screen_unavailable)
+        false
+    }
+
+    private fun showPermissionSettingsMessage() {
+        Snackbar.make(findViewById(R.id.settings_root), R.string.mic_permission_required, Snackbar.LENGTH_LONG)
+            .setAction(R.string.open_app_settings) { openAppSettings() }
+            .show()
     }
 
     private fun showMessage(message: Int) {
@@ -356,6 +462,24 @@ class MainActivity : AppCompatActivity() {
     companion object {
         internal var repositoryFactory: (Context) -> SettingsRepository = { SettingsRepository.get(it) }
         internal var availabilityFactory: () -> EndpointAvailability = { EndpointAvailability() }
+        internal var microphonePermissionHostFactory: (MainActivity) -> MicrophonePermissionHost = { activity ->
+            object : MicrophonePermissionHost {
+                override fun isGranted(): Boolean =
+                    ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+
+                override fun shouldShowRationale(): Boolean =
+                    ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
+
+                override fun requestPermission(requestCode: Int) {
+                    ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.RECORD_AUDIO), requestCode)
+                }
+
+                override fun openAppSettings(): Boolean = activity.openSystemScreen(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)),
+                )
+            }
+        }
 
         internal fun configureTopBar(toolbar: MaterialToolbar) {
             for (index in 0 until toolbar.childCount) {

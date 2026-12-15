@@ -2,6 +2,8 @@
 package com.example.whispertoinput
 
 import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -25,6 +27,7 @@ import androidx.core.widget.NestedScrollView
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -1114,6 +1117,196 @@ class ExampleInstrumentedTest {
         } finally {
             MainActivity.repositoryFactory = originalRepoFactory
             MainActivity.availabilityFactory = originalAvailabilityFactory
+        }
+    }
+
+    @Test fun microphonePermissionFlowHandlesLegacyFlagRevocationDismissalAndPermanentDenial() {
+        val originalRepoFactory = MainActivity.repositoryFactory
+        val originalAvailabilityFactory = MainActivity.availabilityFactory
+        val originalPermissionHostFactory = MainActivity.microphonePermissionHostFactory
+        val blankRepository = SettingsRepository(
+            InMemoryPreferencesStore(),
+            InMemoryCredentialStore(),
+            InMemoryCredentialStore(),
+        )
+        var granted = false
+        var rationale = false
+        var permissionRequests = 0
+        var lastRequestCode = -1
+        var appSettingsOpens = 0
+        var prefName: String? = null
+        val fakeHost = object : MicrophonePermissionHost {
+            override fun isGranted(): Boolean = granted
+            override fun shouldShowRationale(): Boolean = rationale
+            override fun requestPermission(requestCode: Int) {
+                permissionRequests++
+                lastRequestCode = requestCode
+            }
+
+            override fun openAppSettings(): Boolean {
+                appSettingsOpens++
+                return true
+            }
+        }
+        MainActivity.repositoryFactory = { blankRepository }
+        MainActivity.availabilityFactory = { EndpointAvailability { ProbeResult.InvalidEndpoint } }
+        MainActivity.microphonePermissionHostFactory = { fakeHost }
+        try {
+            // Seed the legacy flag written by older builds to verify it does not lock out prompts.
+            ActivityScenario.launch(MainActivity::class.java).use { seedScenario ->
+                seedScenario.onActivity { activity ->
+                    prefName = activity.localClassName
+                    activity.getPreferences(Context.MODE_PRIVATE).edit()
+                        .clear()
+                        .putBoolean("microphone_requested", true)
+                        .commit()
+                }
+            }
+
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val button = activity.findViewById<MaterialButton>(R.id.btn_permission)
+                    assertTrue(button.isEnabled)
+                    assertEquals(activity.getString(R.string.grant_microphone_permission), button.text.toString())
+                    assertFalse(activity.getPreferences(Context.MODE_PRIVATE).contains("microphone_requested"))
+
+                    button.performClick()
+                    assertEquals(1, permissionRequests)
+                    assertEquals(0, appSettingsOpens)
+
+                    // Simulate "Only this time" grant.
+                    granted = true
+                    activity.onRequestPermissionsResult(
+                        lastRequestCode,
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        intArrayOf(PackageManager.PERMISSION_GRANTED),
+                    )
+                    assertFalse(button.isEnabled)
+                    assertEquals(activity.getString(R.string.microphone_ready), button.text.toString())
+                }
+
+                // Simulate one-time permission auto-revocation followed by reopening the activity.
+                granted = false
+                rationale = false
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    val button = activity.findViewById<MaterialButton>(R.id.btn_permission)
+                    assertTrue(button.isEnabled)
+                    assertEquals(activity.getString(R.string.grant_microphone_permission), button.text.toString())
+
+                    button.performClick()
+                    assertEquals(2, permissionRequests)
+                    assertEquals(0, appSettingsOpens)
+
+                    // Interrupted/empty result must not lock out future system prompts.
+                    activity.onRequestPermissionsResult(lastRequestCode, emptyArray<String>(), intArrayOf())
+                    assertEquals(activity.getString(R.string.grant_microphone_permission), button.text.toString())
+
+                    button.performClick()
+                    assertEquals(3, permissionRequests)
+                    assertEquals(0, appSettingsOpens)
+
+                    // Android 11+ Back/outside dismissal (DENIED, rationale == false) still allows retry.
+                    activity.onRequestPermissionsResult(
+                        lastRequestCode,
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        intArrayOf(PackageManager.PERMISSION_DENIED),
+                    )
+                    assertEquals(activity.getString(R.string.grant_microphone_permission), button.text.toString())
+
+                    button.performClick()
+                    assertEquals(4, permissionRequests)
+                    assertEquals(0, appSettingsOpens)
+
+                    // First explicit denial sets rationale == true.
+                    rationale = true
+                    activity.onRequestPermissionsResult(
+                        lastRequestCode,
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        intArrayOf(PackageManager.PERMISSION_DENIED),
+                    )
+                    assertEquals(activity.getString(R.string.grant_microphone_permission), button.text.toString())
+
+                    // Second request starts with rationale == true.
+                    button.performClick()
+                    assertEquals(5, permissionRequests)
+                    assertEquals(0, appSettingsOpens)
+                }
+
+                // Configuration change while the second dialog is open preserves permanent-denial detection.
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    val button = activity.findViewById<MaterialButton>(R.id.btn_permission)
+                    rationale = false
+                    activity.onRequestPermissionsResult(
+                        lastRequestCode,
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        intArrayOf(PackageManager.PERMISSION_DENIED),
+                    )
+                    assertEquals(activity.getString(R.string.open_app_settings), button.text.toString())
+                    assertTrue(activity.getPreferences(Context.MODE_PRIVATE).getBoolean("microphone_permanently_denied", false))
+
+                    button.performClick()
+                    assertEquals(5, permissionRequests)
+                    assertEquals(1, appSettingsOpens)
+                }
+
+                // Returning from App Info without a grant allows one system prompt (e.g. "Ask every time").
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.onActivity { activity ->
+                    val button = activity.findViewById<MaterialButton>(R.id.btn_permission)
+                    assertEquals(activity.getString(R.string.grant_microphone_permission), button.text.toString())
+
+                    button.performClick()
+                    assertEquals(6, permissionRequests)
+                    assertEquals(1, appSettingsOpens)
+
+                    // If Android still suppresses the dialog, button immediately falls back to App Info.
+                    activity.onRequestPermissionsResult(
+                        lastRequestCode,
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        intArrayOf(PackageManager.PERMISSION_DENIED),
+                    )
+                    assertEquals(activity.getString(R.string.open_app_settings), button.text.toString())
+
+                    button.performClick()
+                    assertEquals(6, permissionRequests)
+                    assertEquals(2, appSettingsOpens)
+                }
+
+                // Granting in App Info clears permanent denial; later manual revocation restores system prompt.
+                granted = true
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.onActivity { activity ->
+                    val button = activity.findViewById<MaterialButton>(R.id.btn_permission)
+                    assertFalse(button.isEnabled)
+                    assertEquals(activity.getString(R.string.microphone_ready), button.text.toString())
+                    assertFalse(activity.getPreferences(Context.MODE_PRIVATE).getBoolean("microphone_permanently_denied", false))
+                }
+
+                granted = false
+                rationale = false
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.onActivity { activity ->
+                    val button = activity.findViewById<MaterialButton>(R.id.btn_permission)
+                    assertTrue(button.isEnabled)
+                    assertEquals(activity.getString(R.string.grant_microphone_permission), button.text.toString())
+
+                    button.performClick()
+                    assertEquals(7, permissionRequests)
+                    assertEquals(2, appSettingsOpens)
+                }
+            }
+        } finally {
+            MainActivity.repositoryFactory = originalRepoFactory
+            MainActivity.availabilityFactory = originalAvailabilityFactory
+            MainActivity.microphonePermissionHostFactory = originalPermissionHostFactory
+            prefName?.let { name ->
+                context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+            }
         }
     }
 
