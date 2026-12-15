@@ -396,7 +396,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        internal var repositoryFactory: (Context) -> SettingsRepository = SettingsRepository::get
+        internal var repositoryFactory: (Context) -> SettingsRepository = { SettingsRepository.get(it) }
         internal var availabilityFactory: () -> EndpointAvailability = { EndpointAvailability() }
 
         internal fun configureTopBar(toolbar: MaterialToolbar) {
