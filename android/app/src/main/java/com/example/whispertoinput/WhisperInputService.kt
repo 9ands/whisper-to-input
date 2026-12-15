@@ -279,9 +279,9 @@ class WhisperInputService : InputMethodService() {
         settingsJob?.cancel()
         val probeRevision = session.state.captureProbeRevision()
         settingsJob = serviceScope.launch {
-            val (settings, result) = probeEndpoints(checkBoth)
+            val outcome = probeEndpoints(checkBoth)
             if (!isCurrentDictationTarget(session) || session.state.dictationActive) return@launch
-            applyEndpointSelection(session, settings, result, probeRevision)
+            applyEndpointSelection(session, outcome, probeRevision)
             // A late check must never restart a microphone after a manual gesture, and missing
             // microphone permission must not yank the user into Settings on keyboard open.
             val recorder = recorderManager ?: return@launch
@@ -302,33 +302,45 @@ class WhisperInputService : InputMethodService() {
         }
     }
 
-    private suspend fun probeEndpoints(checkBoth: Boolean): Pair<AppSettings?, EndpointSelection?> {
+    private data class EndpointProbeOutcome(
+        val settings: AppSettings?,
+        val result: EndpointSelection?,
+        val loadError: String? = null,
+    )
+
+    private suspend fun probeEndpoints(checkBoth: Boolean): EndpointProbeOutcome {
         val settings = try {
             repository.load()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) { null }
-        val result = settings?.let { availability.inspect(it, checkBoth) }
-        return settings to result
+        } catch (e: Exception) {
+            return EndpointProbeOutcome(
+                settings = null,
+                result = null,
+                loadError = SettingsRepository.userFacingLoadError(e, getString(R.string.settings_load_failed)),
+            )
+        }
+        val result = availability.inspect(settings, checkBoth)
+        return EndpointProbeOutcome(settings = settings, result = result)
     }
 
     private fun applyEndpointSelection(
         session: EditorSession,
-        settings: AppSettings?,
-        result: EndpointSelection?,
+        outcome: EndpointProbeOutcome,
         probeRevision: Long,
     ) {
+        val result = outcome.result
         val selected = result?.selected
-        whisperKeyboard.setShowShiftEnter(settings?.showShiftEnter == true)
-        session.state.applyEndpointSelection(settings, result, probeRevision)
+        whisperKeyboard.setShowShiftEnter(outcome.settings?.showShiftEnter == true)
+        session.state.applyEndpointSelection(outcome.settings, result, probeRevision)
         whisperKeyboard.setEndpointStatus(when {
-            selected == null -> EndpointStatus.Unavailable
+            result == null || selected == null -> EndpointStatus.Unavailable
             result.usingFallback && result.selectedProbe != ProbeResult.Ready -> EndpointStatus.UnverifiedFallback
             !result.usingFallback && result.selectedProbe != ProbeResult.Ready -> EndpointStatus.Unverified
             result.usingFallback -> EndpointStatus.ReadyFallback
             else -> EndpointStatus.Ready
         }, if (selected == null) {
-            result?.unavailableDetail(this) ?: getString(R.string.settings_load_failed)
+            result?.unavailableDetail(this) ?: outcome.loadError ?: getString(R.string.settings_load_failed)
         } else null)
     }
 
@@ -485,18 +497,20 @@ class WhisperInputService : InputMethodService() {
                 }
                 return@launch
             }
+            var loadError: String? = null
             if (session.state.shouldProbeBeforeTranscription(isManualRetry)) {
                 whisperKeyboard.setTranscribingHint(getString(R.string.testing_connection))
                 val probeRevision = session.state.captureProbeRevision()
-                val (settings, result) = probeEndpoints(checkBoth = false)
+                val outcome = probeEndpoints(checkBoth = false)
                 if (!ownsRequest(session, request, audio)) return@launch
-                applyEndpointSelection(session, settings, result, probeRevision)
+                applyEndpointSelection(session, outcome, probeRevision)
+                loadError = outcome.loadError
                 whisperKeyboard.setTranscribingHint(null)
             }
             val selected = session.state.selectedSettings
             if (selected == null) {
                 session.state.transcribing = false
-                showError("No transcription endpoint is available.")
+                showError(loadError ?: "No transcription endpoint is available.")
                 return@launch
             }
             val alternative = session.state.alternativeEndpoint()

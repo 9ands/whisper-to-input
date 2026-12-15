@@ -63,7 +63,7 @@ class SettingsRepository internal constructor(
                     preferences.remove(LEGACY_ALLOW_INSECURE)
                 } else original
                 if (preferences[CREDENTIAL_RECOVERY_REQUIRED] == true) {
-                    throw TranscriptionException("Saved credentials require recovery. Re-enter and save your settings.")
+                    throw TranscriptionException(ERROR_CREDENTIAL_RECOVERY_REQUIRED)
                 }
                 migrateLegacyKey(preferences)
                 val endpoint = preferences[ENDPOINT]?.takeIf { it.isNotBlank() } ?: DEFAULT_ENDPOINT
@@ -72,12 +72,12 @@ class SettingsRepository internal constructor(
                 // newly entered server's key to a previously configured endpoint.
                 val boundEndpoint = credentials.boundEndpoint()
                 if (boundEndpoint != null && boundEndpoint != endpoint) {
-                    throw TranscriptionException("Saved credentials do not match the endpoint. Re-enter and save your settings.")
+                    throw TranscriptionException(ERROR_CREDENTIAL_ENDPOINT_MISMATCH)
                 }
                 val fallbackEndpoint = preferences[FALLBACK_ENDPOINT].orEmpty()
                 val fallbackBinding = fallbackCredentials?.boundEndpoint()
                 if (fallbackBinding != null && fallbackBinding != fallbackEndpoint) {
-                    throw TranscriptionException("Saved fallback credentials do not match the endpoint.")
+                    throw TranscriptionException(ERROR_FALLBACK_CREDENTIAL_ENDPOINT_MISMATCH)
                 }
                 AppSettings(
                     fallbackEndpoint = fallbackEndpoint,
@@ -96,9 +96,11 @@ class SettingsRepository internal constructor(
                 ).also { cached = it }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: TranscriptionException) {
+                throw e
             } catch (_: Exception) {
                 // Do not silently fall back to an unauthenticated request after a restore/key failure.
-                throw TranscriptionException("Settings or the saved API key could not be read. Re-enter and save your settings.")
+                throw TranscriptionException(ERROR_SETTINGS_UNREADABLE)
             }
         }
     }
@@ -170,6 +172,18 @@ class SettingsRepository internal constructor(
         const val DEFAULT_ENDPOINT = AppSettings.DEFAULT_ENDPOINT
         const val DEFAULT_MODEL = AppSettings.DEFAULT_MODEL
         const val DEFAULT_LANGUAGE = AppSettings.DEFAULT_LANGUAGE
+        internal const val ERROR_CREDENTIAL_RECOVERY_REQUIRED =
+            "Saved credentials require recovery. Re-enter and save your settings."
+        internal const val ERROR_CREDENTIAL_ENDPOINT_MISMATCH =
+            "Saved credentials do not match the endpoint. Re-enter and save your settings."
+        internal const val ERROR_FALLBACK_CREDENTIAL_ENDPOINT_MISMATCH =
+            "Saved fallback credentials do not match the endpoint."
+        internal const val ERROR_SETTINGS_UNREADABLE =
+            "Settings or the saved API key could not be read. Re-enter and save your settings."
+
+        internal fun userFacingLoadError(error: Throwable, fallback: String): String =
+            (error as? TranscriptionException)?.message?.takeIf { it.isNotBlank() } ?: fallback
+
         // Serializes migration/save across independently constructed UI and service repositories.
         private val mutex = Mutex()
     }

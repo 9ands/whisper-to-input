@@ -252,8 +252,9 @@ class MainActivity : AppCompatActivity() {
                 loadedSettings = settings
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                Snackbar.make(findViewById(R.id.settings_root), R.string.settings_load_failed, Snackbar.LENGTH_INDEFINITE)
+            } catch (e: Exception) {
+                val message = SettingsRepository.userFacingLoadError(e, getString(R.string.settings_load_failed))
+                Snackbar.make(findViewById(R.id.settings_root), message, Snackbar.LENGTH_INDEFINITE)
                     .setAction(R.string.reenter_settings) {
                         // Do not silently retry with empty credentials. Explicit recovery enables
                         // the form; the service still refuses unreadable settings until Save succeeds.

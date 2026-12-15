@@ -5,8 +5,14 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.preferencesOf
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,8 +24,12 @@ class SettingsRepositoryTest {
         val state = MutableStateFlow(initial)
         var updates = 0
         var failUpdate: Int? = null
+        var onRead: (suspend () -> Unit)? = null
         private val mutex = Mutex()
-        override val data: Flow<Preferences> = state
+        override val data: Flow<Preferences> = flow {
+            onRead?.invoke()
+            emit(state.value)
+        }
         override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences = mutex.withLock {
             updates++
             if (updates == failUpdate) error("private settings failure")
@@ -31,8 +41,12 @@ class SettingsRepositoryTest {
         var writes = 0
         var failWrite = false
         var failRead = false
+        var failBoundEndpoint = false
         var endpoint: String? = null
-        override fun boundEndpoint(): String? = if (value != null) endpoint else null
+        override fun boundEndpoint(): String? {
+            if (failBoundEndpoint) error("private credential binding failure")
+            return if (value != null) endpoint else null
+        }
         override fun writeBound(value: String, endpoint: String) {
             write(value)
             this.endpoint = endpoint
@@ -80,7 +94,7 @@ class SettingsRepositoryTest {
                 SettingsRepository(store, credentials).load()
                 fail("Expected explicit credential recovery")
             } catch (e: TranscriptionException) {
-                assertTrue(e.message!!.contains("Re-enter"))
+                assertEquals(SettingsRepository.ERROR_CREDENTIAL_RECOVERY_REQUIRED, e.message)
                 assertFalse(e.message!!.contains("private"))
             }
         }
@@ -158,6 +172,7 @@ class SettingsRepositoryTest {
             SettingsRepository(store, credentials).load()
             fail("Expected secure-storage failure")
         } catch (e: TranscriptionException) {
+            assertEquals(SettingsRepository.ERROR_SETTINGS_UNREADABLE, e.message)
             assertFalse(e.message!!.contains("private credential failure"))
             assertFalse(e.message!!.contains("unit-test-token"))
         }
@@ -252,7 +267,7 @@ class SettingsRepositoryTest {
             SettingsRepository(MemoryStore(), credentials).load()
             fail("Expected credential restore failure")
         } catch (e: TranscriptionException) {
-            assertTrue(e.message!!.contains("Re-enter"))
+            assertEquals(SettingsRepository.ERROR_SETTINGS_UNREADABLE, e.message)
             assertFalse(e.message!!.contains("private credential failure"))
         }
     }
@@ -285,7 +300,7 @@ class SettingsRepositoryTest {
             SettingsRepository(store, credentials).load()
             fail("A mismatched destination must fail closed")
         } catch (e: TranscriptionException) {
-            assertTrue(e.message!!.contains("Re-enter"))
+            assertEquals(SettingsRepository.ERROR_CREDENTIAL_ENDPOINT_MISMATCH, e.message)
             assertFalse(e.message!!.contains("new-server-key"))
         }
     }
@@ -341,13 +356,139 @@ class SettingsRepositoryTest {
         try {
             SettingsRepository(store, main, fallback).load()
             fail("Mismatched fallback credentials must fail closed")
-        } catch (_: TranscriptionException) { }
+        } catch (e: TranscriptionException) {
+            assertEquals(SettingsRepository.ERROR_FALLBACK_CREDENTIAL_ENDPOINT_MISMATCH, e.message)
+            assertFalse(e.message!!.contains("fallback-token"))
+        }
         fallback.failWrite = true
         try {
             SettingsRepository(store, main, fallback).save(AppSettings(model = "whisper-1", endpoint = "http://gx10:8020/v1/audio/transcriptions", allowInsecure = true))
             fail("Failed credential persistence must require recovery")
         } catch (_: TranscriptionException) { }
         assertRecoveryRequired(store, main)
+    }
+
+    @Test fun loadPreservesCredentialRecoveryDiagnosticMessage() = runBlocking {
+        val store = MemoryStore(preferencesOf(CREDENTIAL_RECOVERY_REQUIRED to true))
+        try {
+            SettingsRepository(store, MemoryCredentials()).load()
+            fail("Expected credential recovery diagnostic")
+        } catch (e: TranscriptionException) {
+            assertEquals(
+                "Saved credentials require recovery. Re-enter and save your settings.",
+                e.message,
+            )
+        }
+    }
+
+    @Test fun loadPreservesPrimaryAndFallbackEndpointMismatchMessages() = runBlocking {
+        val primaryStore = MemoryStore(preferencesOf(ENDPOINT to "https://primary.example/v1/audio/transcriptions"))
+        val primaryCredentials = MemoryCredentials("secret-primary").apply {
+            endpoint = "https://other.example/v1/audio/transcriptions"
+        }
+        try {
+            SettingsRepository(primaryStore, primaryCredentials).load()
+            fail("Expected primary endpoint mismatch diagnostic")
+        } catch (e: TranscriptionException) {
+            assertEquals(
+                "Saved credentials do not match the endpoint. Re-enter and save your settings.",
+                e.message,
+            )
+        }
+
+        val fallbackStore = MemoryStore(preferencesOf(ENDPOINT to "https://primary.example/v1/audio/transcriptions"))
+        val fallbackCredentials = MemoryCredentials("secret-fallback").apply {
+            endpoint = "https://fallback.example/v1/audio/transcriptions"
+        }
+        try {
+            SettingsRepository(fallbackStore, MemoryCredentials(), fallbackCredentials).load()
+            fail("Expected fallback endpoint mismatch diagnostic")
+        } catch (e: TranscriptionException) {
+            assertEquals(
+                "Saved fallback credentials do not match the endpoint.",
+                e.message,
+            )
+        }
+    }
+
+    @Test fun loadWrapsStorageAndKeystoreFailuresWithGenericMessage() = runBlocking {
+        val failingStore = MemoryStore().apply {
+            onRead = { throw IOException("private datastore path") }
+        }
+        try {
+            SettingsRepository(failingStore, MemoryCredentials()).load()
+            fail("Expected DataStore read failure")
+        } catch (e: TranscriptionException) {
+            assertEquals(
+                "Settings or the saved API key could not be read. Re-enter and save your settings.",
+                e.message,
+            )
+            assertFalse(e.message!!.contains("private datastore path"))
+        }
+
+        val failingBinding = MemoryCredentials("secret").apply { failBoundEndpoint = true }
+        try {
+            SettingsRepository(MemoryStore(), failingBinding).load()
+            fail("Expected credential binding read failure")
+        } catch (e: TranscriptionException) {
+            assertEquals(SettingsRepository.ERROR_SETTINGS_UNREADABLE, e.message)
+            assertFalse(e.message!!.contains("private"))
+        }
+
+        val failingFallbackRead = MemoryCredentials("fallback-secret").apply { failRead = true }
+        try {
+            SettingsRepository(MemoryStore(), MemoryCredentials(), failingFallbackRead).load()
+            fail("Expected fallback credential read failure")
+        } catch (e: TranscriptionException) {
+            assertEquals(SettingsRepository.ERROR_SETTINGS_UNREADABLE, e.message)
+            assertFalse(e.message!!.contains("private"))
+        }
+    }
+
+    @Test fun loadPropagatesCancellationWithoutWrapping() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val store = MemoryStore().apply {
+            onRead = {
+                started.complete(Unit)
+                gate.await()
+            }
+        }
+        val repository = SettingsRepository(store, MemoryCredentials())
+        var caught: Throwable? = null
+        val job = launch {
+            try {
+                repository.load()
+            } catch (t: Throwable) {
+                caught = t
+                throw t
+            }
+        }
+        started.await()
+        job.cancelAndJoin()
+        assertTrue("Expected CancellationException, got $caught", caught is CancellationException)
+
+        store.onRead = null
+        assertEquals(AppSettings(), repository.load())
+    }
+
+    @Test fun userFacingLoadErrorPreservesDiagnosticAndFallsBackForOtherErrors() {
+        val fallback = "Fallback load error."
+        assertEquals(
+            SettingsRepository.ERROR_CREDENTIAL_RECOVERY_REQUIRED,
+            SettingsRepository.userFacingLoadError(
+                TranscriptionException(SettingsRepository.ERROR_CREDENTIAL_RECOVERY_REQUIRED),
+                fallback,
+            ),
+        )
+        assertEquals(
+            fallback,
+            SettingsRepository.userFacingLoadError(TranscriptionException("   "), fallback),
+        )
+        assertEquals(
+            fallback,
+            SettingsRepository.userFacingLoadError(IllegalStateException("private internal error"), fallback),
+        )
     }
 
 }
