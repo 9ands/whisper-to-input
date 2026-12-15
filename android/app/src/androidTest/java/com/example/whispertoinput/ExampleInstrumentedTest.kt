@@ -8,6 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.security.NetworkSecurityPolicy
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
@@ -31,6 +33,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import javax.crypto.KeyGenerator
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -479,6 +484,80 @@ class ExampleInstrumentedTest {
             }
         } finally {
             repository.save(AppSettings(model = "openai/whisper-1", endpoint = "https://openrouter.ai/api/v1/audio/transcriptions", apiKey = "instrumentation-only-openrouter-key"))
+        }
+    }
+
+    @Test fun brokenKeystoreAliasFailsClosedOnLoadAndRecoversOnSave() = runBlocking {
+        val sharedRepository = SettingsRepository.get(context)
+        val alias = "${context.packageName}.transcription.credentials.v1"
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val initial = AppSettings(
+            model = "openai/whisper-1",
+            endpoint = "https://openrouter.ai/api/v1/audio/transcriptions",
+            apiKey = "instrumentation-only-initial-secret-1111",
+        )
+        try {
+            sharedRepository.save(initial)
+            assertEquals(initial.apiKey, SettingsRepository(context).load().apiKey)
+
+            // Replace the credential key with an incompatible AES-CBC SecretKey.
+            keyStore.deleteEntry(alias)
+            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+                init(
+                    KeyGenParameterSpec.Builder(
+                        alias,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    )
+                        .setKeySize(256)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_CBC)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_PKCS7)
+                        .build(),
+                )
+            }.generateKey()
+
+            try {
+                SettingsRepository(context).load()
+                fail("Expected load() to fail closed with an incompatible Keystore key")
+            } catch (_: TranscriptionException) { }
+            assertTrue("read() must not delete the broken alias", keyStore.containsAlias(alias))
+
+            val recovered = initial.copy(apiKey = "instrumentation-only-recovered-secret-2222")
+            sharedRepository.save(recovered)
+            assertEquals(recovered.apiKey, SettingsRepository(context).load().apiKey)
+
+            // Replace the alias with a non-SecretKey entry and verify clearing removes it.
+            keyStore.deleteEntry(alias)
+            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
+                initialize(
+                    KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+                        .setDigests(KeyProperties.DIGEST_SHA256)
+                        .build(),
+                )
+            }.generateKeyPair()
+
+            try {
+                SettingsRepository(context).load()
+                fail("Expected load() to fail closed with a non-SecretKey alias")
+            } catch (_: TranscriptionException) { }
+            assertTrue("read() must not delete the non-SecretKey alias", keyStore.containsAlias(alias))
+
+            val cleared = AppSettings(
+                model = "openai/whisper-1",
+                endpoint = "http://gx10:8020/v1/audio/transcriptions",
+                apiKey = "",
+                allowInsecure = true,
+            )
+            sharedRepository.save(cleared)
+            assertFalse("Clearing the API key must remove the broken alias", keyStore.containsAlias(alias))
+            assertEquals("", SettingsRepository(context).load().apiKey)
+        } finally {
+            sharedRepository.save(
+                AppSettings(
+                    model = "openai/whisper-1",
+                    endpoint = "https://openrouter.ai/api/v1/audio/transcriptions",
+                    apiKey = "instrumentation-only-openrouter-key",
+                ),
+            )
         }
     }
 
