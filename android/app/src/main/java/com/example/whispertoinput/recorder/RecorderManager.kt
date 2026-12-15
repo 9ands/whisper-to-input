@@ -39,12 +39,20 @@ import java.io.File
 /** Main-thread owned recorder. A stopped file transfers to the caller; cancel never retains it. */
 class RecorderManager(context: Context) {
     companion object {
-        private const val MAX_DURATION_MS = 120_000
-        private const val MAX_FILE_SIZE_BYTES = 20L * 1024L * 1024L
+        private const val MAX_DURATION_MS = RecordingStopPolicy.MAX_DURATION_MS
+        private const val MAX_FILE_SIZE_BYTES = RecordingStopPolicy.MAX_FILE_SIZE_BYTES
         private const val FILE_PREFIX = "dictation-"
 
         // Notifications are not needed to use a visible IME's microphone, on any API level.
         fun requiredPermissions() = arrayOf(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private class ActiveRecording(
+        val recorder: MediaRecorder,
+        val file: File,
+    ) {
+        @Volatile var nativeErrorOccurred = false
+        var limitDispatched = false
     }
 
     private val context = context.applicationContext
@@ -52,17 +60,15 @@ class RecorderManager(context: Context) {
     private val recordingDirectory = File(this.context.cacheDir, "recordings")
     private val amplitudeReportPeriod =
         context.resources.getInteger(R.integer.recorder_amplitude_report_period).toLong().coerceAtLeast(50L)
-    private var recorder: MediaRecorder? = null
-    private var recordingFile: File? = null
+    private var activeRecording: ActiveRecording? = null
     private var amplitudeJob: Job? = null
     private var durationJob: Job? = null
-    private var limitDispatched = false
     private var closed = false
     private var onUpdateMicrophoneAmplitude: (Int) -> Unit = { }
     private var onLimitReached: () -> Unit = { }
     private var onRecordingError: () -> Unit = { }
 
-    val isRecording: Boolean get() = recorder != null
+    val isRecording: Boolean get() = activeRecording != null
 
     init {
         // The service creates exactly one manager. Files left by a killed previous service have
@@ -93,6 +99,7 @@ class RecorderManager(context: Context) {
                     MediaRecorder()
                 }
                 candidate = newRecorder
+                val session = ActiveRecording(newRecorder, output)
                 newRecorder.apply {
                     setAudioSource(MediaRecorder.AudioSource.MIC)
                     setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -103,15 +110,16 @@ class RecorderManager(context: Context) {
                     setMaxDuration(MAX_DURATION_MS)
                     setMaxFileSize(MAX_FILE_SIZE_BYTES)
                     setOutputFile(output.absolutePath)
-                    setOnInfoListener { source, what, _ ->
+                    setOnInfoListener { _, what, _ ->
                         if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
                             what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) {
-                            dispatchLimit(source)
+                            dispatchLimit(session)
                         }
                     }
-                    setOnErrorListener { source, _, _ ->
+                    setOnErrorListener { _, _, _ ->
+                        session.nativeErrorOccurred = true
                         scope.launch {
-                            if (recorder === source) {
+                            if (activeRecording === session) {
                                 cancel()
                                 onRecordingError()
                             }
@@ -120,14 +128,11 @@ class RecorderManager(context: Context) {
                     prepare()
                     start()
                 }
-                recorder = newRecorder
-                recordingFile = output
-                limitDispatched = false
-                val startedRecorder = newRecorder
+                activeRecording = session
                 amplitudeJob = scope.launch {
-                    while (isActive && recorder === startedRecorder) {
+                    while (isActive && activeRecording === session) {
                         val amplitude = try {
-                            startedRecorder.maxAmplitude
+                            session.recorder.maxAmplitude
                         } catch (_: RuntimeException) {
                             0
                         }
@@ -139,13 +144,12 @@ class RecorderManager(context: Context) {
                 // also finishes recording if a vendor omits its OnInfo notification.
                 durationJob = scope.launch {
                     delay(MAX_DURATION_MS.toLong())
-                    dispatchLimit(startedRecorder)
+                    dispatchLimit(session)
                 }
                 return output
             } catch (_: Exception) {
-                if (recorder === candidate) {
-                    recorder = null
-                    recordingFile = null
+                if (activeRecording?.recorder === candidate) {
+                    activeRecording = null
                     cancelJobs()
                 }
                 release(candidate)
@@ -156,34 +160,30 @@ class RecorderManager(context: Context) {
     }
 
     /** A too-short/invalid stop is not an uploadable recording. Always release the native object. */
-    fun stop(): File? {
-        val activeRecorder = recorder ?: return null
-        val file = recordingFile
-        recorder = null
-        recordingFile = null
-        cancelJobs()
-        val stopped = try {
-            activeRecorder.stop()
-            true
-        } catch (_: RuntimeException) {
-            false
-        } finally {
-            release(activeRecorder)
-        }
-        if (!stopped || file == null || !file.isFile || file.length() == 0L ||
-            file.length() > MAX_FILE_SIZE_BYTES) {
-            file?.delete()
-            return null
-        }
-        return file
-    }
+    fun stop(): File? = stopInternal(keepOutput = true)
 
     fun cancel() {
-        val file = recordingFile
-        // stop may already delete an invalid file; deleting the exact captured file is idempotent.
-        stop()?.delete()
-        file?.delete()
+        stopInternal(keepOutput = false)
         cancelJobs()
+    }
+
+    private fun stopInternal(keepOutput: Boolean): File? {
+        val session = activeRecording ?: return null
+        activeRecording = null
+        cancelJobs()
+        val hadNativeError = session.nativeErrorOccurred
+        val activeRecorder = session.recorder
+        return RecordingStopPolicy.finishStop(
+            file = session.file,
+            keepOutput = keepOutput,
+            nativeErrorOccurred = hadNativeError,
+            detachListeners = {
+                runCatching { activeRecorder.setOnInfoListener(null) }
+                runCatching { activeRecorder.setOnErrorListener(null) }
+            },
+            stopRecorder = { activeRecorder.stop() },
+            releaseRecorder = { release(activeRecorder) },
+        )
     }
 
     fun close() {
@@ -195,13 +195,13 @@ class RecorderManager(context: Context) {
         onRecordingError = { }
     }
 
-    private fun dispatchLimit(source: MediaRecorder) {
+    private fun dispatchLimit(session: ActiveRecording) {
         scope.launch {
-            if (recorder === source && !limitDispatched) {
-                limitDispatched = true
+            if (activeRecording === session && !session.limitDispatched && !session.nativeErrorOccurred) {
+                session.limitDispatched = true
                 onLimitReached()
                 // A missing/rejected owner callback must not leave the microphone running.
-                if (recorder === source) cancel()
+                if (activeRecording === session) cancel()
             }
         }
     }
