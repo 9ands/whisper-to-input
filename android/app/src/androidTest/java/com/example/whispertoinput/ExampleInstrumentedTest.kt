@@ -106,7 +106,7 @@ class ExampleInstrumentedTest {
                 keyboard.setEndpointStatus(EndpointStatus.Ready)
                 keyboard.tryStartRecording()
                 pressBack() // Listening.
-                keyboard.tryStartTranscribing("")
+                keyboard.tryStartTranscribing()
                 pressBack() // Uploading; the service cancels the request before switching.
                 keyboard.showError("Test transcription error.")
                 pressBack()
@@ -278,7 +278,7 @@ class ExampleInstrumentedTest {
                 assertEquals(2, periods)
                 assertEquals(2, questionMarks)
 
-                keyboard.tryStartTranscribing("")
+                keyboard.tryStartTranscribing()
                 assertFalse(period.isEnabled)
                 assertFalse(questionMark.isEnabled)
                 assertEquals(0.38f, period.alpha, 0.001f)
@@ -348,10 +348,11 @@ class ExampleInstrumentedTest {
         }
     }
 
-    @Test fun enterAndSpaceDuringRecordingPassNewlineAndSpaceSuffixes() {
+    @Test fun enterAndSpaceAreInactiveUntilStopCompletesOrRecordingIsCancelled() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
-                val suffixes = mutableListOf<String>()
+                var sends = 0
+                var cancels = 0
                 var idleEnters = 0
                 var idleSpaces = 0
                 var retained = false
@@ -359,8 +360,8 @@ class ExampleInstrumentedTest {
                 val view = keyboard.setup(
                     layoutInflater = activity.layoutInflater,
                     onStartRecording = {},
-                    onCancelRecording = {},
-                    onStartTranscribing = { attachToEnd -> suffixes += attachToEnd },
+                    onCancelRecording = { cancels++ },
+                    onStartTranscribing = { sends++ },
                     onCancelTranscribing = {},
                     onButtonBackspace = {},
                     onEnter = { idleEnters++ },
@@ -380,27 +381,33 @@ class ExampleInstrumentedTest {
                 space.performClick()
                 assertEquals(1, idleEnters)
                 assertEquals(1, idleSpaces)
-                assertTrue(suffixes.isEmpty())
-
                 keyboard.tryStartRecording()
-                assertEquals(activity.getString(R.string.transcribe_enter), enter.contentDescription)
-                assertEquals(activity.getString(R.string.transcribe_space), space.contentDescription)
+                assertFalse(enter.isEnabled)
+                assertFalse(space.isEnabled)
                 enter.performClick()
-                assertEquals(listOf("\n"), suffixes)
+                space.performClick()
                 assertEquals(1, idleEnters)
+                assertEquals(1, idleSpaces)
+                assertEquals(0, sends)
+                assertEquals(0, cancels)
 
+                mic.performClick()
+                assertEquals(1, sends)
+                assertFalse(enter.isEnabled)
+                assertFalse(space.isEnabled)
                 retained = true
                 keyboard.showError("Could not reach the server.")
                 mic.performClick()
-                assertEquals(listOf("\n", ""), suffixes)
+                assertEquals(2, sends)
 
                 retained = false
                 keyboard.reset()
                 keyboard.tryStartRecording()
-                space.performClick()
-                assertEquals(listOf("\n", "", " "), suffixes)
-                assertEquals(1, idleSpaces)
-                keyboard.reset()
+                view.findViewById<View>(R.id.btn_cancel).performClick()
+                assertEquals(1, cancels)
+                assertEquals(2, sends)
+                assertTrue(enter.isEnabled)
+                assertTrue(space.isEnabled)
             }
         }
     }
@@ -474,7 +481,7 @@ class ExampleInstrumentedTest {
 
                 keyboard.reset()
                 keyboard.tryStartRecording()
-                keyboard.tryStartTranscribing("")
+                keyboard.tryStartTranscribing()
                 assertEquals(activity.getString(R.string.keyboard_transcribing_hint), hint.text.toString())
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
 
@@ -903,7 +910,6 @@ class ExampleInstrumentedTest {
         R.id.field_api_key,
         R.id.switch_auto_record,
         R.id.switch_auto_switch,
-        R.id.switch_trailing_space,
         R.id.switch_shift_enter,
         R.id.switch_punctuation_keys,
         R.id.switch_allow_insecure,

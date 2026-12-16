@@ -23,8 +23,8 @@ class DictationChunkQueueTest {
         assertTrue(queue.isEmpty())
         assertFalse(queue.hasRetainedAudio)
 
-        val chunk1 = DictationChunk(file = file1, suffix = TranscriptionSuffix.SPACE, isContinuationChunk = true)
-        val chunk2 = DictationChunk(file = file2, suffix = TranscriptionSuffix.NEWLINE, isContinuationChunk = false)
+        val chunk1 = DictationChunk(file = file1, isContinuationChunk = true)
+        val chunk2 = DictationChunk(file = file2, isContinuationChunk = false)
         queue.enqueue(chunk1)
         queue.enqueue(chunk2)
 
@@ -47,7 +47,7 @@ class DictationChunkQueueTest {
     }
 
     @Test
-    fun limitReachedContinuouslyRollsOverWithSpaceSuffixWhileQueueHasCapacity() {
+    fun limitReachedContinuouslyRollsOverWhileQueueHasCapacity() {
         val queue = DictationChunkQueue(maxContinuationPendingChunks = 3)
         val file1 = temporary.newFile("part-1.m4a")
         val file2 = temporary.newFile("part-2.m4a")
@@ -64,7 +64,6 @@ class DictationChunkQueueTest {
         assertEquals(1, queue.size)
         val firstQueued = requireNotNull(queue.peek())
         assertSame(file1, firstQueued.file)
-        assertEquals(TranscriptionSuffix.SPACE, firstQueued.suffix)
         assertTrue(firstQueued.isContinuationChunk)
 
         val rollover2 = ContinuousDictationPolicy.handleLimitReached(
@@ -95,8 +94,8 @@ class DictationChunkQueueTest {
     @Test
     fun limitReachedPausesRecordingWhenQueueHitsCapacityWithoutLosingCompletedChunk() {
         val queue = DictationChunkQueue(maxContinuationPendingChunks = 2)
-        queue.enqueue(DictationChunk(file = temporary.newFile("q1.m4a"), suffix = TranscriptionSuffix.SPACE, isContinuationChunk = true))
-        queue.enqueue(DictationChunk(file = temporary.newFile("q2.m4a"), suffix = TranscriptionSuffix.SPACE, isContinuationChunk = true))
+        queue.enqueue(DictationChunk(file = temporary.newFile("q1.m4a"), isContinuationChunk = true))
+        queue.enqueue(DictationChunk(file = temporary.newFile("q2.m4a"), isContinuationChunk = true))
         assertFalse(queue.canContinueRecording)
 
         var startCalls = 0
@@ -119,7 +118,6 @@ class DictationChunkQueueTest {
         queue.poll()
         val last = requireNotNull(queue.poll())
         assertSame(completed, last.file)
-        assertEquals(TranscriptionSuffix.NONE, last.suffix)
         assertFalse(last.isContinuationChunk)
     }
 
@@ -140,7 +138,6 @@ class DictationChunkQueueTest {
         assertEquals(1, queue.size)
         val queued = requireNotNull(queue.peek())
         assertSame(completed, queued.file)
-        assertEquals(TranscriptionSuffix.NONE, queued.suffix)
         assertFalse(queued.isContinuationChunk)
     }
 
@@ -162,7 +159,7 @@ class DictationChunkQueueTest {
         assertEquals(0, startCalls)
 
         val nonEmptyQueue = DictationChunkQueue().apply {
-            enqueue(DictationChunk(file = temporary.newFile("earlier.m4a"), suffix = TranscriptionSuffix.SPACE, isContinuationChunk = true))
+            enqueue(DictationChunk(file = temporary.newFile("earlier.m4a"), isContinuationChunk = true))
         }
         val drainResult = ContinuousDictationPolicy.handleLimitReached(
             completedFile = null,
@@ -183,7 +180,6 @@ class DictationChunkQueueTest {
         val queue = DictationChunkQueue(maxContinuationPendingChunks = 1)
         val failedHead = DictationChunk(
             audio = byteArrayOf(10, 20, 30),
-            suffix = TranscriptionSuffix.SPACE,
             isContinuationChunk = true,
         )
         queue.enqueue(failedHead)
@@ -205,14 +201,13 @@ class DictationChunkQueueTest {
         val second = queue.poll()
         assertNotNull(second)
         assertSame(interruptedFile, second!!.file)
-        assertEquals(TranscriptionSuffix.NONE, second.suffix)
         assertFalse(second.isContinuationChunk)
     }
 
     @Test
     fun failureWhenNotRecordingOrWhenInterruptedCaptureIsTooShortLeavesHeadUntouched() {
         val queue = DictationChunkQueue()
-        val failedHead = DictationChunk(audio = byteArrayOf(1, 2, 3), suffix = TranscriptionSuffix.NEWLINE)
+        val failedHead = DictationChunk(audio = byteArrayOf(1, 2, 3))
         queue.enqueue(failedHead)
 
         var stopCalls = 0

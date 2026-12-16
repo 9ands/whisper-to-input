@@ -25,8 +25,6 @@
     <string name="settings_auto_recording_start_desc">Start listening when you switch to this keyboard. Off by default.</string>
     <string name="settings_auto_switch_back">Return to previous keyboard</string>
     <string name="settings_auto_switch_back_desc">Automatically switch back to the previous keyboard after transcription.</string>
-    <string name="settings_add_trailing_space">Add a trailing space</string>
-    <string name="settings_add_trailing_space_desc">Add a space after each successful transcription.</string>
     <string name="desc_space_bar">Space Bar</string>
 
     <!-- Compact setup and private dictation UI -->
@@ -117,8 +115,6 @@
     <string name="enter_key">Enter</string>
     <string name="period_key">Full stop</string>
     <string name="question_mark_key">Question mark</string>
-    <string name="transcribe_enter">Stop recording, transcribe and add a newline without submitting.</string>
-    <string name="transcribe_space">Stop recording, transcribe and add a space.</string>
     <string name="settings_show_shift_enter">Show Shift+Enter key</string>
     <string name="settings_show_shift_enter_desc">Display Shift+Enter to the left of a shorter spacebar.</string>
     <string name="settings_show_punctuation_keys">Show punctuation keys</string>

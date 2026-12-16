@@ -30,7 +30,6 @@ internal class DictationSessionState(
     var usingFallback: Boolean = false
     var userInteracted: Boolean = initialUserInteracted
     var dictationActive: Boolean = false
-    var suffix: String = ""
     var transcribing: Boolean = false
     var committedChunksInDictation: Int = 0
     var endpointChangeRevision: Long = 0L
@@ -94,7 +93,6 @@ internal class DictationSessionState(
     fun beginNewDictation() {
         dictationActive = true
         transcribing = false
-        suffix = ""
         committedChunksInDictation = 0
     }
 
@@ -115,7 +113,6 @@ internal class DictationSessionState(
         suppressAutoSwitch: Boolean = false,
     ): PostCommitAction {
         transcribing = false
-        suffix = ""
         dictationActive = false
         committedChunksInDictation = 0
         return when {

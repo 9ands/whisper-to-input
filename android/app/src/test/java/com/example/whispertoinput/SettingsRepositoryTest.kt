@@ -135,7 +135,6 @@ class SettingsRepositoryTest {
         assertFalse(settings.allowInsecure)
         assertFalse(settings.autoRecord)
         assertFalse(settings.autoSwitch)
-        assertFalse(settings.trailingSpace)
         assertFalse(settings.showShiftEnter)
         assertTrue(settings.showPunctuationKeys)
     }
@@ -279,7 +278,7 @@ class SettingsRepositoryTest {
         val repository = SettingsRepository(store, credentials)
         val settings = AppSettings(endpoint = "https://example.test/transcribe", model = "custom-model",
             language = "fr", apiKey = "unit-test-token", autoRecord = true, autoSwitch = true,
-            trailingSpace = true, showShiftEnter = true, showPunctuationKeys = false, allowInsecure = false)
+            showShiftEnter = true, showPunctuationKeys = false, allowInsecure = false)
         repository.save(settings)
         assertEquals(settings, SettingsRepository(store, credentials).load())
         assertNull(store.state.value[API_KEY])

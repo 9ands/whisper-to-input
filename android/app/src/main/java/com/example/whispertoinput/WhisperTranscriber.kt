@@ -42,7 +42,6 @@ class WhisperTranscriber {
         settings: AppSettings,
         audio: ByteArray,
         mediaType: String,
-        attachToEnd: String,
         alternative: AppSettings? = null,
         onAttempt: (TranscriptionAttemptState) -> Unit = {},
     ): TranscriptionOutcome {
@@ -62,11 +61,7 @@ class WhisperTranscriber {
             coroutineContext.ensureActive()
             // The service retains the bytes until insertion succeeds or the user
             // discards/leaves the editor. HTTP success alone must not lose the audio.
-            val formatted = TranscriptionSuffix.append(
-                text = outcome.text,
-                attachToEnd = attachToEnd,
-                trailingSpace = settings.trailingSpace,
-            )
+            val formatted = TranscriptionSuffix.append(outcome.text)
             TranscriptionOutcome(formatted, outcome.usedAlternative)
         }
         coroutineContext.ensureActive()
@@ -77,7 +72,6 @@ class WhisperTranscriber {
         settings: AppSettings,
         audio: ByteArray,
         mediaType: String,
-        attachToEnd: String,
         callback: (String, Boolean) -> Unit,
         exceptionCallback: (String) -> Unit,
         alternative: AppSettings? = null,
@@ -92,7 +86,6 @@ class WhisperTranscriber {
                         settings = settings,
                         audio = audio,
                         mediaType = mediaType,
-                        attachToEnd = attachToEnd,
                         alternative = alternative,
                         onAttempt = onAttempt,
                     )

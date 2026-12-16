@@ -1,30 +1,12 @@
 package com.example.whispertoinput
 
-/** Pure allowlist and formatting helper for suffixes requested when stopping dictation. */
 internal object TranscriptionSuffix {
-    const val NONE = ""
-    const val SPACE = " "
-    const val NEWLINE = "\n"
+    private const val SENTENCE_ENDINGS = ".!?…。！？؟۔।॥"
+    private const val CLOSING_MARKS = "\"'”’»›)]}」』】）"
 
-    fun normalize(attachToEnd: String): String = when (attachToEnd) {
-        SPACE -> SPACE
-        NEWLINE, "\r\n" -> NEWLINE
-        else -> NONE
-    }
-
-    fun resolveForTranscription(
-        currentSuffix: String,
-        isStoppingRecording: Boolean,
-        attachToEnd: String,
-    ): String = if (isStoppingRecording) normalize(attachToEnd) else normalize(currentSuffix)
-
-    fun append(text: String, attachToEnd: String, trailingSpace: Boolean): String {
-        val explicitSuffix = normalize(attachToEnd)
-        val suffix = when {
-            explicitSuffix.isNotEmpty() -> explicitSuffix
-            trailingSpace -> SPACE
-            else -> NONE
-        }
-        return text + suffix
+    fun append(text: String): String {
+        if (text.isEmpty() || text.last().isWhitespace()) return text
+        val last = text.lastOrNull { it !in CLOSING_MARKS }
+        return if (last != null && last in SENTENCE_ENDINGS) text else "$text "
     }
 }

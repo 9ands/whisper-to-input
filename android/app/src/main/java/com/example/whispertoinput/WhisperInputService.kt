@@ -184,11 +184,11 @@ class WhisperInputService : InputMethodService() {
             layoutInflater,
             { onStartRecording() },
             { onCancelRecording() },
-            { attachToEnd -> onStartTranscription(attachToEnd) },
+            ::onStartTranscription,
             { onCancelTranscription() },
             { onDeleteText() },
             { onEnter() },
-            { onSpaceBar() },
+            { onCommitText(" ") },
             { onSwitchIme() },
             { onOpenSettings() },
             { shouldShowRetry() },
@@ -394,7 +394,6 @@ class WhisperInputService : InputMethodService() {
         previous?.continuationStopError = null
         previous?.activeUploadHint = null
         previous?.state?.apply {
-            suffix = ""
             transcribing = false
             dictationActive = false
             committedChunksInDictation = 0
@@ -509,7 +508,6 @@ class WhisperInputService : InputMethodService() {
             session?.continuationStopError = null
             session?.activeUploadHint = null
             session?.state?.apply {
-                suffix = ""
                 transcribing = false
                 dictationActive = false
                 committedChunksInDictation = 0
@@ -541,7 +539,7 @@ class WhisperInputService : InputMethodService() {
         }
     }
 
-    private fun onStartTranscription(attachToEnd: String) {
+    private fun onStartTranscription() {
         val session = activeSession
         if (session == null || !isCurrentDictationTarget(session)) {
             discardAudio()
@@ -565,12 +563,10 @@ class WhisperInputService : InputMethodService() {
         if (stoppingRecording) {
             val finalFile = recorder.stop()
             session.recordingFile = null
-            val normalizedSuffix = TranscriptionSuffix.normalize(attachToEnd)
             if (finalFile != null) {
                 session.chunks.enqueue(
                     DictationChunk(
                         file = finalFile,
-                        suffix = normalizedSuffix,
                         isContinuationChunk = false,
                     ),
                 )
@@ -588,9 +584,6 @@ class WhisperInputService : InputMethodService() {
                         ensureTranscriptionLoopRunning(session, forceInitialProbe = false)
                     }
                     UnusableFinalStopOutcome.FinishCleanly -> {
-                        if (normalizedSuffix == TranscriptionSuffix.NEWLINE) {
-                            runCatching { session.connection.commitText(TranscriptionSuffix.NEWLINE, 1) }
-                        }
                         finishCompletedDictation(session)
                     }
                     UnusableFinalStopOutcome.ShowRecordingError -> {
@@ -705,7 +698,6 @@ class WhisperInputService : InputMethodService() {
                     settings = selected,
                     audio = audio,
                     mediaType = AUDIO_MEDIA_TYPE_M4A,
-                    attachToEnd = chunk.suffix,
                     alternative = alternative,
                     onAttempt = { attemptState ->
                         if (ownsChunk(session, runId, chunk)) {
@@ -872,7 +864,6 @@ class WhisperInputService : InputMethodService() {
             chunks.clear()
             continuationStopError = null
             activeUploadHint = null
-            state.suffix = ""
             state.transcribing = false
             state.dictationActive = false
             state.committedChunksInDictation = 0
@@ -907,13 +898,6 @@ class WhisperInputService : InputMethodService() {
         if (!isCurrentTarget(session) || session.state.transcribing || recorderManager?.isRecording == true) return
         session.state.userInteracted = true
         EditorOperations.shiftEnter(session.connection)
-    }
-
-    private fun onSpaceBar() {
-        val session = activeSession ?: return
-        if (!isCurrentTarget(session) || session.state.transcribing) return
-        session.state.userInteracted = true
-        session.connection.commitText(" ", 1)
     }
 
     private fun onCommitText(text: String) {

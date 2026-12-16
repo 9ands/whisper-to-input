@@ -117,7 +117,6 @@ class DictationSessionStateTest {
         )
         state.dictationActive = true
         state.transcribing = true
-        state.suffix = " "
         // Network changed while upload was in flight.
         state.markEndpointChange()
 
@@ -131,7 +130,6 @@ class DictationSessionStateTest {
         assertEquals(PostCommitAction.SwitchIme, action)
         assertFalse(state.transcribing)
         assertFalse(state.dictationActive)
-        assertEquals("", state.suffix)
         assertTrue(state.needsEndpointProbe)
     }
 

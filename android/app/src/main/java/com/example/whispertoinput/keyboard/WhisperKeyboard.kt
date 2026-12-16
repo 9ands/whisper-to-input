@@ -59,7 +59,7 @@ class WhisperKeyboard {
     private var transcribingHint: String? = null
     private var onStartRecording: () -> Unit = {}
     private var onCancelRecording: () -> Unit = {}
-    private var onStartTranscribing: (String) -> Unit = {}
+    private var onStartTranscribing: () -> Unit = {}
     private var onCancelTranscribing: () -> Unit = {}
     private var shouldShowRetry: () -> Boolean = { false }
     private var keyboardView: View? = null
@@ -81,7 +81,7 @@ class WhisperKeyboard {
         layoutInflater: LayoutInflater,
         onStartRecording: () -> Unit,
         onCancelRecording: () -> Unit,
-        onStartTranscribing: (attachToEnd: String) -> Unit,
+        onStartTranscribing: () -> Unit,
         onCancelTranscribing: () -> Unit,
         onButtonBackspace: () -> Unit,
         onEnter: () -> Unit,
@@ -133,18 +133,16 @@ class WhisperKeyboard {
                     endpointStatus == EndpointStatus.Unavailable -> this.onRefreshEndpoints()
                     else -> tryStartRecording()
                 }
-                KeyboardStatus.Recording -> tryStartTranscribing("")
+                KeyboardStatus.Recording -> tryStartTranscribing()
                 KeyboardStatus.Transcribing -> Unit
             }
         }
         buttonCancel?.setOnClickListener { cancelActiveOperation() }
         buttonSpaceBar?.setOnClickListener {
-            if (keyboardStatus == KeyboardStatus.Recording) tryStartTranscribing(" ")
-            else if (keyboardStatus == KeyboardStatus.Idle) onSpaceBar()
+            if (keyboardStatus == KeyboardStatus.Idle) onSpaceBar()
         }
         buttonEnter?.setOnClickListener {
-            if (keyboardStatus == KeyboardStatus.Recording) tryStartTranscribing("\n")
-            else if (keyboardStatus == KeyboardStatus.Idle) onEnter()
+            if (keyboardStatus == KeyboardStatus.Idle) onEnter()
         }
         buttonBackspace?.setBackspaceCallback(onButtonBackspace)
         view.findViewById<ImageButton>(R.id.btn_settings).setOnClickListener {
@@ -271,10 +269,10 @@ class WhisperKeyboard {
         onStartRecording()
     }
 
-    fun tryStartTranscribing(attachToEnd: String) {
+    fun tryStartTranscribing() {
         if (sensitiveInput || keyboardStatus != KeyboardStatus.Recording) return
         setKeyboardStatus(KeyboardStatus.Transcribing)
-        onStartTranscribing(attachToEnd)
+        onStartTranscribing()
     }
 
     private fun hasPendingRetry(): Boolean =
@@ -285,7 +283,7 @@ class WhisperKeyboard {
         errorMessage = null
         errorStatusRes = R.string.keyboard_error
         setKeyboardStatus(KeyboardStatus.Transcribing)
-        onStartTranscribing("")
+        onStartTranscribing()
     }
 
     private fun cancelActiveOperation() {
@@ -341,17 +339,9 @@ class WhisperKeyboard {
         labelHint?.text = hint
         val unavailable = !sensitiveInput && !active && !pendingRetry && endpointStatus == EndpointStatus.Unavailable
         val checking = !sensitiveInput && !active && !pendingRetry && endpointStatus == EndpointStatus.Checking
-        buttonShiftEnter?.apply {
-            isEnabled = !active
-            alpha = if (active) 0.38f else 1f
-        }
-        buttonPeriod?.apply {
-            isEnabled = !active
-            alpha = if (active) 0.38f else 1f
-        }
-        buttonQuestionMark?.apply {
-            isEnabled = !active
-            alpha = if (active) 0.38f else 1f
+        listOfNotNull(buttonShiftEnter, buttonPeriod, buttonQuestionMark, buttonEnter, buttonSpaceBar).forEach {
+            it.isEnabled = !active
+            it.alpha = if (active) 0.38f else 1f
         }
         buttonMic?.apply {
             backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context,
@@ -376,16 +366,6 @@ class WhisperKeyboard {
         }
         waitingIcon?.visibility = if (transcribing) View.VISIBLE else View.GONE
         buttonCancel?.visibility = if ((active || pendingRetry) && !sensitiveInput) View.VISIBLE else View.INVISIBLE
-        buttonEnter?.apply {
-            isEnabled = !transcribing
-            alpha = if (transcribing) 0.38f else 1f
-            contentDescription = context.getString(if (recording) R.string.transcribe_enter else R.string.enter_key)
-        }
-        buttonSpaceBar?.apply {
-            isEnabled = !transcribing
-            alpha = if (transcribing) 0.38f else 1f
-            contentDescription = context.getString(if (recording) R.string.transcribe_space else R.string.desc_space_bar)
-        }
         amplitudeRing?.apply {
             if (!recording || sensitiveInput) animate().cancel()
             visibility = if (recording && !sensitiveInput) View.VISIBLE else View.INVISIBLE

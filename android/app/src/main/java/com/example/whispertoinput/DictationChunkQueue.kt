@@ -13,7 +13,6 @@ import java.io.File
 internal class DictationChunk(
     var file: File? = null,
     var audio: ByteArray? = null,
-    val suffix: String = TranscriptionSuffix.NONE,
     val isContinuationChunk: Boolean = false,
 ) {
     val hasPayload: Boolean
@@ -77,7 +76,7 @@ internal class DictationChunkQueue(
 }
 
 internal enum class LimitRolloverOutcome {
-    /** Completed chunk enqueued with space separator; next chunk is actively recording. */
+    /** The completed chunk is queued and the next chunk is recording. */
     Continued,
     /** Completed chunk enqueued as final; recording paused because pending queue hit capacity. */
     PausedQueueFull,
@@ -125,7 +124,6 @@ internal object ContinuousDictationPolicy {
             queue.enqueue(
                 DictationChunk(
                     file = completedFile,
-                    suffix = TranscriptionSuffix.SPACE,
                     isContinuationChunk = true,
                 ),
             )
@@ -137,7 +135,6 @@ internal object ContinuousDictationPolicy {
             queue.enqueue(
                 DictationChunk(
                     file = completedFile,
-                    suffix = TranscriptionSuffix.NONE,
                     isContinuationChunk = false,
                 ),
             )
@@ -176,7 +173,6 @@ internal object ContinuousDictationPolicy {
         queue.enqueue(
             DictationChunk(
                 file = interruptedFile,
-                suffix = TranscriptionSuffix.NONE,
                 isContinuationChunk = false,
             ),
         )

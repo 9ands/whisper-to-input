@@ -8,7 +8,6 @@ data class AppSettings(
     val apiKey: String = "",
     val autoRecord: Boolean = false,
     val autoSwitch: Boolean = false,
-    val trailingSpace: Boolean = false,
     val showShiftEnter: Boolean = false,
     val showPunctuationKeys: Boolean = true,
     val allowInsecure: Boolean = false,

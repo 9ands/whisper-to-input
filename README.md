@@ -17,7 +17,8 @@ Requires **Android 7.0 or newer**, microphone permission, and a reachable OpenAI
 - **Keep a fallback ready.** Main and fallback servers have independent models, languages, and credentials. Availability checks prefer the main server and switch back when it recovers.
 - **See what is happening.** Light and dark themes show connection status, listening, transcription, and retry controls.
 - **Edit without switching.** Space, repeat-delete, Enter, and an optional Shift+Enter key sit alongside the microphone.
-- **Tune the handoff.** Optionally record when the voice keyboard opens, add a trailing space, or return to the previous keyboard after transcription.
+- **Automatic spacing.** Dictation adds a space unless the text ends with sentence-ending punctuation such as a full stop, question mark, or exclamation mark.
+- **Tune the handoff.** Optionally record when the voice keyboard opens or return to the previous keyboard after transcription.
 
 ## Screenshots
 
@@ -103,8 +104,8 @@ When you tap Stop, the app uploads to the selected endpoint, retrying up to thre
 | Back arrow | Return to the previous keyboard; open the picker if Android has no previous keyboard. Leaving cancels unfinished dictation. |
 | Settings | Open the app's configuration screen. |
 | Backspace | Delete the selection or previous Unicode code point; hold to repeat. |
-| Space | Insert a space; during recording, stop and transcribe with a trailing space. |
-| Enter | Use the editor's action or insert a newline while idle. During recording, stop and transcribe with a newline without submitting the field. |
+| Space | Insert a space while idle. Disabled during recording and transcription. |
+| Enter | Use the editor's action or insert a newline while idle. Disabled during recording and transcription. |
 | Shift+Enter | Send Shift+Enter to the editor when enabled in settings; behavior depends on the receiving app. |
 
 ## Privacy and recording lifecycle
