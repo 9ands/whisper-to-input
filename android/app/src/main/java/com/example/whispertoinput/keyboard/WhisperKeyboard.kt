@@ -55,6 +55,7 @@ class WhisperKeyboard {
     private var endpointStatus = EndpointStatus.Checking
     private var errorMessage: String? = null
     private var errorStatusRes: Int = R.string.keyboard_error
+    private var recordingHint: String? = null
     private var transcribingHint: String? = null
     private var onStartRecording: () -> Unit = {}
     private var onCancelRecording: () -> Unit = {}
@@ -167,6 +168,7 @@ class WhisperKeyboard {
         buttonBackspace?.stopRepeating()
         errorMessage = null
         errorStatusRes = R.string.keyboard_error
+        recordingHint = null
         transcribingHint = null
         setKeyboardStatus(KeyboardStatus.Idle)
     }
@@ -186,6 +188,7 @@ class WhisperKeyboard {
 
     /** Accepts a sanitized, user-facing message, never a raw server body or exception. */
     fun showError(message: String, statusRes: Int = R.string.keyboard_error) {
+        recordingHint = null
         transcribingHint = null
         if (sensitiveInput) {
             errorMessage = null
@@ -200,10 +203,27 @@ class WhisperKeyboard {
         setKeyboardStatus(KeyboardStatus.Idle)
     }
 
+    fun setRecordingHint(hint: String?) {
+        if (recordingHint == hint) return
+        recordingHint = hint
+        if (keyboardStatus == KeyboardStatus.Recording) render()
+    }
+
     fun setTranscribingHint(hint: String?) {
         if (transcribingHint == hint) return
         transcribingHint = hint
         if (keyboardStatus == KeyboardStatus.Transcribing) render()
+    }
+
+    /** Transitions the view to transcribing when the service drains queued chunks without a tap. */
+    fun showTranscribing(hint: String? = null) {
+        if (sensitiveInput) return
+        errorMessage = null
+        errorStatusRes = R.string.keyboard_error
+        recordingHint = null
+        transcribingHint = hint
+        keyboardStatus = KeyboardStatus.Transcribing
+        render()
     }
 
     fun setShowShiftEnter(show: Boolean) {
@@ -282,7 +302,10 @@ class WhisperKeyboard {
     }
 
     private fun setKeyboardStatus(status: KeyboardStatus) {
-        if (keyboardStatus != status) transcribingHint = null
+        if (keyboardStatus != status) {
+            recordingHint = null
+            transcribingHint = null
+        }
         keyboardStatus = status
         render()
     }
@@ -303,7 +326,7 @@ class WhisperKeyboard {
         }
         val hint = when {
             sensitiveInput -> context.getString(sensitiveHintRes)
-            recording -> context.getString(R.string.keyboard_recording_hint)
+            recording -> recordingHint ?: context.getString(R.string.keyboard_recording_hint)
             transcribing -> transcribingHint ?: context.getString(R.string.keyboard_transcribing_hint)
             pendingRetry -> context.getString(R.string.keyboard_retry_hint, formatRetryDetail(errorMessage.orEmpty()))
             errorMessage != null -> errorMessage

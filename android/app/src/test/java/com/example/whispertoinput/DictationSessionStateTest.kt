@@ -183,6 +183,46 @@ class DictationSessionStateTest {
     }
 
     @Test
+    fun intermediateChunkCommitKeepsDictationActiveAndDefersAutoSwitchUntilFinish() {
+        val autoSwitchSettings = primarySettings.copy(autoSwitch = true)
+        val state = DictationSessionState()
+        val rev = state.captureProbeRevision()
+        state.applyEndpointSelection(
+            settings = autoSwitchSettings,
+            result = EndpointSelection(autoSwitchSettings, ProbeResult.Ready),
+            probeRevision = rev,
+        )
+        state.beginNewDictation()
+        state.transcribing = true
+
+        state.onChunkCommitted(
+            usedAlternative = true,
+            alternative = autoSwitchSettings.fallbackSettingsOrNull(),
+            tryingFallbackAsAlternative = true,
+        )
+
+        assertTrue(state.dictationActive)
+        assertTrue(state.transcribing)
+        assertEquals(1, state.committedChunksInDictation)
+        assertTrue(state.usingFallback)
+        assertEquals(autoSwitchSettings.fallbackSettingsOrNull(), state.selectedSettings)
+
+        // When continuation stopped with an error notice, suppress autoSwitch so the user sees it.
+        state.markEndpointChange()
+        val suppressedAction = state.onDictationFinished(canSwitchIme = true, suppressAutoSwitch = true)
+        assertEquals(PostCommitAction.RecheckEndpoints, suppressedAction)
+        assertFalse(state.dictationActive)
+        assertFalse(state.transcribing)
+        assertEquals(0, state.committedChunksInDictation)
+
+        // Normal final finish still switches IME.
+        state.beginNewDictation()
+        state.onChunkCommitted(usedAlternative = false, alternative = null, tryingFallbackAsAlternative = false)
+        assertEquals(PostCommitAction.SwitchIme, state.onDictationFinished(canSwitchIme = true))
+        assertEquals(0, state.committedChunksInDictation)
+    }
+
+    @Test
     fun autoRecordRequiresPermissionWithoutLoopingIntoSettings() {
         val autoRecordSettings = primarySettings.copy(autoRecord = true)
         val state = DictationSessionState()

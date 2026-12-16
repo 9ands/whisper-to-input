@@ -32,6 +32,7 @@ internal class DictationSessionState(
     var dictationActive: Boolean = false
     var suffix: String = ""
     var transcribing: Boolean = false
+    var committedChunksInDictation: Int = 0
     var endpointChangeRevision: Long = 0L
         private set
     var probedRevision: Long = -1L
@@ -90,24 +91,52 @@ internal class DictationSessionState(
         }
     }
 
+    fun beginNewDictation() {
+        dictationActive = true
+        transcribing = false
+        suffix = ""
+        committedChunksInDictation = 0
+    }
+
+    fun onChunkCommitted(
+        usedAlternative: Boolean,
+        alternative: AppSettings?,
+        tryingFallbackAsAlternative: Boolean,
+    ) {
+        committedChunksInDictation++
+        if (usedAlternative && alternative != null) {
+            selectedSettings = alternative
+            usingFallback = tryingFallbackAsAlternative
+        }
+    }
+
+    fun onDictationFinished(
+        canSwitchIme: Boolean,
+        suppressAutoSwitch: Boolean = false,
+    ): PostCommitAction {
+        transcribing = false
+        suffix = ""
+        dictationActive = false
+        committedChunksInDictation = 0
+        return when {
+            settings?.autoSwitch == true && canSwitchIme && !suppressAutoSwitch -> PostCommitAction.SwitchIme
+            needsEndpointProbe -> PostCommitAction.RecheckEndpoints
+            else -> PostCommitAction.None
+        }
+    }
+
     fun onTranscriptionCommitted(
         usedAlternative: Boolean,
         alternative: AppSettings?,
         tryingFallbackAsAlternative: Boolean,
         canSwitchIme: Boolean,
     ): PostCommitAction {
-        transcribing = false
-        suffix = ""
-        dictationActive = false
-        if (usedAlternative && alternative != null) {
-            selectedSettings = alternative
-            usingFallback = tryingFallbackAsAlternative
-        }
-        return when {
-            settings?.autoSwitch == true && canSwitchIme -> PostCommitAction.SwitchIme
-            needsEndpointProbe -> PostCommitAction.RecheckEndpoints
-            else -> PostCommitAction.None
-        }
+        onChunkCommitted(
+            usedAlternative = usedAlternative,
+            alternative = alternative,
+            tryingFallbackAsAlternative = tryingFallbackAsAlternative,
+        )
+        return onDictationFinished(canSwitchIme = canSwitchIme)
     }
 }
 

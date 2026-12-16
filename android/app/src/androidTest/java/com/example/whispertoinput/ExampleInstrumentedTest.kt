@@ -457,6 +457,23 @@ class ExampleInstrumentedTest {
                 assertEquals(activity.getString(R.string.recording), status.text.toString())
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
 
+                val uploadingRecordingHint = activity.getString(R.string.keyboard_recording_uploading_hint)
+                keyboard.setRecordingHint(uploadingRecordingHint)
+                assertEquals(activity.getString(R.string.recording), status.text.toString())
+                assertEquals(uploadingRecordingHint, hint.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                keyboard.setRecordingHint(null)
+                assertEquals(activity.getString(R.string.keyboard_recording_hint), hint.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                keyboard.showTranscribing(activity.getString(R.string.testing_connection))
+                assertEquals(activity.getString(R.string.transcribing), status.text.toString())
+                assertEquals(activity.getString(R.string.testing_connection), hint.text.toString())
+                assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))
+
+                keyboard.reset()
+                keyboard.tryStartRecording()
                 keyboard.tryStartTranscribing("")
                 assertEquals(activity.getString(R.string.keyboard_transcribing_hint), hint.text.toString())
                 assertEquals(readyHeight, measureKeyboardAtWidth(view, 1080))

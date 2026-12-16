@@ -38,6 +38,41 @@ class WhisperTranscriber {
     private val lifecycleLock = Any()
     private var currentTranscriptionJob: Job? = null
 
+    internal suspend fun transcribe(
+        settings: AppSettings,
+        audio: ByteArray,
+        mediaType: String,
+        attachToEnd: String,
+        alternative: AppSettings? = null,
+        onAttempt: (TranscriptionAttemptState) -> Unit = {},
+    ): TranscriptionOutcome {
+        val result = withContext(Dispatchers.IO) {
+            val outcome = client.transcribeWithRetry(
+                primary = settings,
+                alternative = alternative,
+                audio = audio,
+                mediaType = mediaType,
+                onAttempt = { state ->
+                    withContext(Dispatchers.Main) {
+                        coroutineContext.ensureActive()
+                        onAttempt(state)
+                    }
+                },
+            )
+            coroutineContext.ensureActive()
+            // The service retains the bytes until insertion succeeds or the user
+            // discards/leaves the editor. HTTP success alone must not lose the audio.
+            val formatted = TranscriptionSuffix.append(
+                text = outcome.text,
+                attachToEnd = attachToEnd,
+                trailingSpace = settings.trailingSpace,
+            )
+            TranscriptionOutcome(formatted, outcome.usedAlternative)
+        }
+        coroutineContext.ensureActive()
+        return result
+    }
+
     internal fun startAsync(
         settings: AppSettings,
         audio: ByteArray,
@@ -53,29 +88,14 @@ class WhisperTranscriber {
             currentTranscriptionJob?.cancel()
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 val result = try {
-                    withContext(Dispatchers.IO) {
-                        val outcome = client.transcribeWithRetry(
-                            primary = settings,
-                            alternative = alternative,
-                            audio = audio,
-                            mediaType = mediaType,
-                            onAttempt = { state ->
-                                withContext(Dispatchers.Main) {
-                                    coroutineContext.ensureActive()
-                                    onAttempt(state)
-                                }
-                            },
-                        )
-                        coroutineContext.ensureActive()
-                        // The service retains the bytes until insertion succeeds or the user
-                        // discards/leaves the editor. HTTP success alone must not lose the audio.
-                        val formatted = TranscriptionSuffix.append(
-                            text = outcome.text,
-                            attachToEnd = attachToEnd,
-                            trailingSpace = settings.trailingSpace,
-                        )
-                        TranscriptionOutcome(formatted, outcome.usedAlternative)
-                    }
+                    transcribe(
+                        settings = settings,
+                        audio = audio,
+                        mediaType = mediaType,
+                        attachToEnd = attachToEnd,
+                        alternative = alternative,
+                        onAttempt = onAttempt,
+                    )
                 } catch (e: CancellationException) {
                     // Propagate cancellation: it cancels the actual OkHttp Call and emits no callbacks.
                     throw e

@@ -88,6 +88,14 @@
     <string name="keyboard_checking_hint">Waiting for your server to respond.</string>
     <string name="keyboard_ready_hint">Tap the microphone to dictate.</string>
     <string name="keyboard_recording_hint">Tap stop to transcribe.</string>
+    <string name="keyboard_recording_uploading_hint">Transcribing previous part · keep speaking.</string>
+    <string name="keyboard_recording_checking_hint">Checking server · keep speaking.</string>
+    <string name="keyboard_recording_retrying_hint">Retrying previous part (%1$d/%2$d) · keep speaking.</string>
+    <string name="keyboard_recording_trying_fallback_hint">Trying fallback for previous part · keep speaking.</string>
+    <string name="keyboard_recording_trying_primary_hint">Trying main server for previous part · keep speaking.</string>
+    <string name="keyboard_continuation_failed_hint">Could not continue recording. Tap the microphone to resume.</string>
+    <string name="keyboard_queue_full_hint">Paused to finish earlier audio. Tap the microphone to continue.</string>
+    <string name="keyboard_recording_error_after_upload_hint">Recording stopped due to a microphone error. Tap the microphone to resume.</string>
     <string name="keyboard_transcribing_hint">Waiting for your server · cancel anytime.</string>
     <string name="keyboard_retrying_hint">Timed out. Retrying (%1$d/%2$d) · cancel anytime.</string>
     <string name="keyboard_trying_fallback_hint">Trying fallback endpoint · cancel anytime.</string>

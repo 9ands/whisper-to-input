@@ -96,6 +96,13 @@ class WhisperInputService : InputMethodService() {
     private var editorInfo: EditorInfo? = null
     private var activeSession: EditorSession? = null
 
+    private sealed class ActiveUploadHint {
+        object Uploading : ActiveUploadHint()
+        object CheckingEndpoint : ActiveUploadHint()
+        data class Retrying(val attempt: Int, val maxAttempts: Int) : ActiveUploadHint()
+        data class TryingAlternative(val tryingFallback: Boolean) : ActiveUploadHint()
+    }
+
     // The connection is captured once. A callback must never look up a replacement editor to type.
     private class EditorSession(
         val generation: Long,
@@ -107,8 +114,10 @@ class WhisperInputService : InputMethodService() {
         initialUserInteracted: Boolean = false,
     ) {
         val state = DictationSessionState(initialUserInteracted)
+        val chunks = DictationChunkQueue()
         var recordingFile: File? = null
-        var audio: ByteArray? = null
+        var continuationStopError: String? = null
+        var activeUploadHint: ActiveUploadHint? = null
     }
 
     private fun dispatchNetworkEvent(update: () -> Boolean) {
@@ -160,26 +169,10 @@ class WhisperInputService : InputMethodService() {
                 }
             }
             setOnLimitReached {
-                val session = activeSession
-                if (session != null && isCurrentDictationTarget(session) && isRecording) {
-                    whisperKeyboard.tryStartTranscribing("")
-                } else {
-                    cancel()
-                }
+                onRecordingLimitReached()
             }
             setOnRecordingError {
-                val session = activeSession
-                session?.recordingFile?.delete()
-                session?.recordingFile = null
-                session?.audio = null
-                session?.state?.suffix = ""
-                session?.state?.dictationActive = false
-                if (session != null && isCurrentTarget(session)) {
-                    showError("Recording failed. Please try again.", R.string.keyboard_recording_error)
-                    if (session.state.needsEndpointProbe) {
-                        checkEndpointsOnce(session)
-                    }
-                }
+                onRecordingError()
             }
         }
     }
@@ -312,7 +305,7 @@ class WhisperInputService : InputMethodService() {
             val recorder = recorderManager ?: return@launch
             when (
                 session.state.autoRecordDecision(
-                    hasAudio = session.audio != null,
+                    hasAudio = session.chunks.hasRetainedAudio,
                     isRecording = recorder.isRecording,
                     hasMicrophonePermission = recorder.allPermissionsGranted(this@WhisperInputService),
                 )
@@ -397,11 +390,14 @@ class WhisperInputService : InputMethodService() {
         recorderManager?.cancel()
         previous?.recordingFile?.delete()
         previous?.recordingFile = null
-        previous?.audio = null
+        previous?.chunks?.clear()
+        previous?.continuationStopError = null
+        previous?.activeUploadHint = null
         previous?.state?.apply {
             suffix = ""
             transcribing = false
             dictationActive = false
+            committedChunksInDictation = 0
         }
         if (keyboardReady) {
             whisperKeyboard.setSensitiveInput(true)
@@ -429,9 +425,8 @@ class WhisperInputService : InputMethodService() {
         transcriptionJob?.cancel()
         transcriptionJob = null
         whisperTranscriber.stop()
-        session.state.transcribing = false
         recorder.cancel()
-        session.state.dictationActive = true
+        session.state.beginNewDictation()
         settingsJob?.cancel()
         settingsJob = null
         if (networkRefreshJob?.isActive == true) {
@@ -439,8 +434,9 @@ class WhisperInputService : InputMethodService() {
         }
         networkRefreshJob?.cancel()
         networkRefreshJob = null
-        session.audio = null
-        session.state.suffix = ""
+        session.chunks.clear()
+        session.continuationStopError = null
+        session.activeUploadHint = null
         session.recordingFile?.delete()
         session.recordingFile = recorder.start()
         if (session.recordingFile == null) {
@@ -449,6 +445,90 @@ class WhisperInputService : InputMethodService() {
             if (session.state.needsEndpointProbe) {
                 checkEndpointsOnce(session)
             }
+        }
+    }
+
+    private fun onRecordingLimitReached() {
+        val session = activeSession
+        val recorder = recorderManager
+        if (session == null || recorder == null || !isCurrentDictationTarget(session) || !recorder.isRecording) {
+            recorder?.cancel()
+            return
+        }
+        val completedFile = recorder.stop()
+        session.recordingFile = null
+        val rollover = ContinuousDictationPolicy.handleLimitReached(
+            completedFile = completedFile,
+            queue = session.chunks,
+            isTranscribing = session.state.transcribing,
+            startNextRecording = { recorder.start() },
+        )
+        session.recordingFile = rollover.nextRecordingFile
+        when (rollover.outcome) {
+            LimitRolloverOutcome.Continued -> {
+                val hint = session.activeUploadHint ?: ActiveUploadHint.Uploading
+                updateUploadHint(session, hint)
+                ensureTranscriptionLoopRunning(session, forceInitialProbe = false)
+            }
+            LimitRolloverOutcome.PausedQueueFull -> {
+                session.continuationStopError = getString(R.string.keyboard_queue_full_hint)
+                whisperKeyboard.showTranscribing()
+                session.activeUploadHint?.let { updateUploadHint(session, it) }
+                ensureTranscriptionLoopRunning(session, forceInitialProbe = false)
+            }
+            LimitRolloverOutcome.StoppedRestartFailed -> {
+                session.continuationStopError = getString(R.string.keyboard_continuation_failed_hint)
+                whisperKeyboard.showTranscribing()
+                session.activeUploadHint?.let { updateUploadHint(session, it) }
+                ensureTranscriptionLoopRunning(session, forceInitialProbe = false)
+            }
+            LimitRolloverOutcome.DrainRemainingAfterUnusableChunk -> {
+                session.continuationStopError = getString(R.string.keyboard_continuation_failed_hint)
+                whisperKeyboard.showTranscribing()
+                session.activeUploadHint?.let { updateUploadHint(session, it) }
+                ensureTranscriptionLoopRunning(session, forceInitialProbe = false)
+            }
+            LimitRolloverOutcome.UnusableChunkError -> {
+                session.continuationStopError = null
+                session.activeUploadHint = null
+                session.state.onDictationFinished(canSwitchIme = false, suppressAutoSwitch = true)
+                showError("No usable audio was recorded. Please record again.", R.string.keyboard_recording_error)
+                if (session.state.needsEndpointProbe) {
+                    checkEndpointsOnce(session)
+                }
+            }
+        }
+    }
+
+    private fun onRecordingError() {
+        val session = activeSession
+        session?.recordingFile?.delete()
+        session?.recordingFile = null
+        if (session == null || !isCurrentTarget(session)) {
+            session?.chunks?.clear()
+            session?.continuationStopError = null
+            session?.activeUploadHint = null
+            session?.state?.apply {
+                suffix = ""
+                transcribing = false
+                dictationActive = false
+                committedChunksInDictation = 0
+            }
+            return
+        }
+        if (session.chunks.isNotEmpty() || session.state.transcribing) {
+            session.continuationStopError = getString(R.string.keyboard_recording_error_after_upload_hint)
+            whisperKeyboard.showTranscribing()
+            session.activeUploadHint?.let { updateUploadHint(session, it) }
+            ensureTranscriptionLoopRunning(session, forceInitialProbe = false)
+            return
+        }
+        session.continuationStopError = null
+        session.activeUploadHint = null
+        session.state.onDictationFinished(canSwitchIme = false, suppressAutoSwitch = true)
+        showError("Recording failed. Please try again.", R.string.keyboard_recording_error)
+        if (session.state.needsEndpointProbe) {
+            checkEndpointsOnce(session)
         }
     }
 
@@ -469,9 +549,10 @@ class WhisperInputService : InputMethodService() {
             return
         }
         session.state.userInteracted = true
-        if (session.state.transcribing) return
         val recorder = recorderManager ?: return
-        val isManualRetry = !recorder.isRecording && session.audio != null
+        val stoppingRecording = recorder.isRecording
+        if (!stoppingRecording && session.state.transcribing) return
+        val isManualRetry = !stoppingRecording && session.chunks.hasRetainedAudio
         session.state.dictationActive = true
         settingsJob?.cancel()
         settingsJob = null
@@ -480,22 +561,91 @@ class WhisperInputService : InputMethodService() {
         }
         networkRefreshJob?.cancel()
         networkRefreshJob = null
-        transcriptionJob?.cancel()
-        val stoppingRecording = recorder.isRecording
+
         if (stoppingRecording) {
-            session.recordingFile = recorder.stop()
+            val finalFile = recorder.stop()
+            session.recordingFile = null
+            val normalizedSuffix = TranscriptionSuffix.normalize(attachToEnd)
+            if (finalFile != null) {
+                session.chunks.enqueue(
+                    DictationChunk(
+                        file = finalFile,
+                        suffix = normalizedSuffix,
+                        isContinuationChunk = false,
+                    ),
+                )
+                session.activeUploadHint?.let { updateUploadHint(session, it) }
+                ensureTranscriptionLoopRunning(session, forceInitialProbe = false)
+            } else {
+                when (
+                    ContinuousDictationPolicy.resolveStopWithUnusableFile(
+                        hasQueuedOrInFlightChunks = session.chunks.isNotEmpty() || session.state.transcribing,
+                        committedChunksInDictation = session.state.committedChunksInDictation,
+                    )
+                ) {
+                    UnusableFinalStopOutcome.DrainQueue -> {
+                        session.activeUploadHint?.let { updateUploadHint(session, it) }
+                        ensureTranscriptionLoopRunning(session, forceInitialProbe = false)
+                    }
+                    UnusableFinalStopOutcome.FinishCleanly -> {
+                        if (normalizedSuffix == TranscriptionSuffix.NEWLINE) {
+                            runCatching { session.connection.commitText(TranscriptionSuffix.NEWLINE, 1) }
+                        }
+                        finishCompletedDictation(session)
+                    }
+                    UnusableFinalStopOutcome.ShowRecordingError -> {
+                        session.continuationStopError = null
+                        session.activeUploadHint = null
+                        session.state.onDictationFinished(canSwitchIme = false, suppressAutoSwitch = true)
+                        showError("No usable audio was recorded. Please record again.", R.string.keyboard_recording_error)
+                        if (session.state.needsEndpointProbe) {
+                            checkEndpointsOnce(session)
+                        }
+                    }
+                }
+            }
+            return
         }
-        // Preserve the requested space or newline across retries; Enter never submits the editor.
-        session.state.suffix = TranscriptionSuffix.resolveForTranscription(
-            currentSuffix = session.state.suffix,
-            isStoppingRecording = stoppingRecording,
-            attachToEnd = attachToEnd,
-        )
-        val request = ++requestGeneration
+
+        if (session.chunks.isEmpty()) {
+            session.continuationStopError = null
+            session.activeUploadHint = null
+            session.state.onDictationFinished(canSwitchIme = false, suppressAutoSwitch = true)
+            showError("No usable audio was recorded. Please record again.", R.string.keyboard_recording_error)
+            if (session.state.needsEndpointProbe) {
+                checkEndpointsOnce(session)
+            }
+            return
+        }
+        ensureTranscriptionLoopRunning(session, forceInitialProbe = isManualRetry)
+    }
+
+    private fun ensureTranscriptionLoopRunning(session: EditorSession, forceInitialProbe: Boolean) {
+        if (transcriptionJob?.isActive == true) return
+        val runId = ++requestGeneration
         session.state.transcribing = true
         transcriptionJob = serviceScope.launch {
-            val file = session.recordingFile
-            if (session.audio == null) {
+            try {
+                drainChunkQueue(session, runId, initialManualRetry = forceInitialProbe)
+            } finally {
+                if (requestGeneration == runId) {
+                    transcriptionJob = null
+                }
+            }
+        }
+    }
+
+    private suspend fun drainChunkQueue(
+        session: EditorSession,
+        runId: Long,
+        initialManualRetry: Boolean,
+    ) {
+        var manualRetry = initialManualRetry
+        while (session.chunks.peek() != null) {
+            if (!ownsRun(session, runId)) return
+            val chunk = session.chunks.peek() ?: break
+            if (chunk.audio == null) {
+                val file = chunk.file
                 val bytes = try {
                     withContext(Dispatchers.IO) {
                         try {
@@ -507,108 +657,199 @@ class WhisperInputService : InputMethodService() {
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) { null }
-                if (!isCurrentDictationTarget(session) || requestGeneration != request || !session.state.transcribing) return@launch
-                session.recordingFile = null
-                session.audio = bytes
+                } catch (_: Exception) {
+                    null
+                }
+                if (!ownsChunk(session, runId, chunk)) return
+                chunk.deleteFile()
+                if (bytes != null && bytes.isNotEmpty()) {
+                    chunk.setLoadedAudio(bytes)
+                }
             }
-            val audio = session.audio
+            val audio = chunk.audio
             if (audio == null || audio.isEmpty()) {
-                session.state.transcribing = false
-                session.state.dictationActive = false
-                session.state.suffix = ""
+                session.chunks.poll()?.clear()
+                if (session.chunks.isNotEmpty()) continue
+                if (recorderManager?.isRecording == true || session.state.committedChunksInDictation > 0) break
+                session.continuationStopError = null
+                session.activeUploadHint = null
+                session.state.onDictationFinished(canSwitchIme = false, suppressAutoSwitch = true)
                 showError("No usable audio was recorded. Please record again.", R.string.keyboard_recording_error)
                 if (session.state.needsEndpointProbe) {
                     checkEndpointsOnce(session)
                 }
-                return@launch
+                return
             }
+
             var loadError: String? = null
-            if (session.state.shouldProbeBeforeTranscription(isManualRetry)) {
-                whisperKeyboard.setTranscribingHint(getString(R.string.testing_connection))
+            if (session.state.shouldProbeBeforeTranscription(manualRetry)) {
+                updateUploadHint(session, ActiveUploadHint.CheckingEndpoint)
                 val probeRevision = session.state.captureProbeRevision()
                 val outcome = probeEndpoints(checkBoth = false)
-                if (!ownsRequest(session, request, audio)) return@launch
+                if (!ownsChunk(session, runId, chunk)) return
                 applyEndpointSelection(session, outcome, probeRevision)
                 loadError = outcome.loadError
-                whisperKeyboard.setTranscribingHint(null)
             }
+            manualRetry = false
+
             val selected = session.state.selectedSettings
             if (selected == null) {
-                session.state.transcribing = false
-                showError(loadError ?: "No transcription endpoint is available.")
-                return@launch
+                handleChunkFailure(session, loadError ?: "No transcription endpoint is available.")
+                return
             }
             val alternative = session.state.alternativeEndpoint()
             val tryingFallbackAsAlternative = !session.state.usingFallback
-            try {
-                whisperTranscriber.startAsync(
-                    selected, audio, AUDIO_MEDIA_TYPE_M4A, session.state.suffix,
-                    { text, usedAlternative ->
-                        serviceScope.launch result@{
-                            if (!ownsRequest(session, request, audio)) return@result
-                            val committed = EditorOperations.commitTranscription(session.connection, text)
-                            if (committed) {
-                                session.audio = null
-                                val postCommitAction = session.state.onTranscriptionCommitted(
-                                    usedAlternative = usedAlternative,
-                                    alternative = alternative,
-                                    tryingFallbackAsAlternative = tryingFallbackAsAlternative,
-                                    canSwitchIme = isCurrentDictationTarget(session),
-                                )
-                                if (usedAlternative && alternative != null) {
-                                    whisperKeyboard.setEndpointStatus(
-                                        if (tryingFallbackAsAlternative) EndpointStatus.ReadyFallback
-                                        else EndpointStatus.Ready
-                                    )
-                                }
-                                resetKeyboard()
-                                when (postCommitAction) {
-                                    PostCommitAction.SwitchIme -> onSwitchIme()
-                                    PostCommitAction.RecheckEndpoints -> checkEndpointsOnce(session)
-                                    PostCommitAction.None -> Unit
-                                }
-                            } else {
-                                session.state.transcribing = false
-                                showError("No text was inserted. Please retry or record again.")
-                            }
-                        }
-                    },
-                    { message ->
-                        serviceScope.launch result@{
-                            if (!ownsRequest(session, request, audio)) return@result
-                            session.state.transcribing = false
-                            // WhisperTranscriber only emits fixed, sanitized client-side messages.
-                            showError(message)
-                        }
-                    },
+            updateUploadHint(session, ActiveUploadHint.Uploading)
+            val outcome = try {
+                whisperTranscriber.transcribe(
+                    settings = selected,
+                    audio = audio,
+                    mediaType = AUDIO_MEDIA_TYPE_M4A,
+                    attachToEnd = chunk.suffix,
                     alternative = alternative,
-                    onAttempt = { state ->
-                        if (ownsRequest(session, request, audio)) {
-                            whisperKeyboard.setTranscribingHint(when (state) {
-                                is TranscriptionAttemptState.Retrying -> getString(
-                                    R.string.keyboard_retrying_hint, state.attempt, state.maxAttempts
-                                )
-                                TranscriptionAttemptState.TryingAlternative -> getString(
-                                    if (tryingFallbackAsAlternative) R.string.keyboard_trying_fallback_hint
-                                    else R.string.keyboard_trying_primary_hint
-                                )
-                            })
+                    onAttempt = { attemptState ->
+                        if (ownsChunk(session, runId, chunk)) {
+                            updateUploadHint(
+                                session,
+                                when (attemptState) {
+                                    is TranscriptionAttemptState.Retrying -> ActiveUploadHint.Retrying(
+                                        attempt = attemptState.attempt,
+                                        maxAttempts = attemptState.maxAttempts,
+                                    )
+                                    TranscriptionAttemptState.TryingAlternative -> ActiveUploadHint.TryingAlternative(
+                                        tryingFallback = tryingFallbackAsAlternative,
+                                    )
+                                },
+                            )
                         }
                     },
                 )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: TranscriptionException) {
+                if (!ownsChunk(session, runId, chunk)) return
+                // TranscriptionClient/WhisperTranscriber only emit fixed, sanitized client-side messages.
+                handleChunkFailure(session, e.message ?: "Transcription failed. Check your settings and try again.")
+                return
             } catch (_: Exception) {
-                if (ownsRequest(session, request, audio)) {
-                    session.state.transcribing = false
-                    showError("Transcription failed. Check settings or retry.")
-                }
+                if (!ownsChunk(session, runId, chunk)) return
+                handleChunkFailure(session, "Transcription failed. Check settings or retry.")
+                return
             }
+
+            if (!ownsChunk(session, runId, chunk)) return
+            val committed = EditorOperations.commitTranscription(session.connection, outcome.text)
+            if (!committed) {
+                handleChunkFailure(session, "No text was inserted. Please retry or record again.")
+                return
+            }
+
+            session.chunks.poll()?.clear()
+            session.state.onChunkCommitted(
+                usedAlternative = outcome.usedAlternative,
+                alternative = alternative,
+                tryingFallbackAsAlternative = tryingFallbackAsAlternative,
+            )
+            if (outcome.usedAlternative && alternative != null) {
+                whisperKeyboard.setEndpointStatus(
+                    if (tryingFallbackAsAlternative) EndpointStatus.ReadyFallback
+                    else EndpointStatus.Ready,
+                )
+            }
+        }
+
+        if (!ownsRun(session, runId)) return
+        session.state.transcribing = false
+        session.activeUploadHint = null
+        if (recorderManager?.isRecording == true) {
+            whisperKeyboard.setRecordingHint(null)
+            return
+        }
+        finishCompletedDictation(session)
+    }
+
+    private fun finishCompletedDictation(session: EditorSession) {
+        val stopError = session.continuationStopError
+        session.continuationStopError = null
+        session.activeUploadHint = null
+        val postCommitAction = session.state.onDictationFinished(
+            canSwitchIme = isCurrentDictationTarget(session),
+            suppressAutoSwitch = stopError != null,
+        )
+        if (stopError != null) {
+            showError(stopError, R.string.keyboard_recording_error)
+            if (postCommitAction == PostCommitAction.RecheckEndpoints) {
+                checkEndpointsOnce(session)
+            }
+            return
+        }
+        resetKeyboard()
+        when (postCommitAction) {
+            PostCommitAction.SwitchIme -> onSwitchIme()
+            PostCommitAction.RecheckEndpoints -> checkEndpointsOnce(session)
+            PostCommitAction.None -> Unit
         }
     }
 
-    private fun ownsRequest(session: EditorSession, request: Long, audio: ByteArray): Boolean =
-        isCurrentDictationTarget(session) && requestGeneration == request &&
-            session.state.transcribing && session.audio === audio
+    private fun handleChunkFailure(session: EditorSession, message: String) {
+        session.state.transcribing = false
+        session.activeUploadHint = null
+        val recorder = recorderManager
+        ContinuousDictationPolicy.preserveActiveRecordingOnFailure(
+            isRecording = recorder?.isRecording == true,
+            stopActiveRecording = {
+                val file = recorder?.stop()
+                session.recordingFile = null
+                file
+            },
+            queue = session.chunks,
+        )
+        session.continuationStopError = null
+        showError(message)
+    }
+
+    private fun updateUploadHint(session: EditorSession, hint: ActiveUploadHint) {
+        session.activeUploadHint = hint
+        if (recorderManager?.isRecording == true) {
+            whisperKeyboard.setRecordingHint(
+                when (hint) {
+                    ActiveUploadHint.Uploading -> getString(R.string.keyboard_recording_uploading_hint)
+                    ActiveUploadHint.CheckingEndpoint -> getString(R.string.keyboard_recording_checking_hint)
+                    is ActiveUploadHint.Retrying -> getString(
+                        R.string.keyboard_recording_retrying_hint,
+                        hint.attempt,
+                        hint.maxAttempts,
+                    )
+                    is ActiveUploadHint.TryingAlternative -> getString(
+                        if (hint.tryingFallback) R.string.keyboard_recording_trying_fallback_hint
+                        else R.string.keyboard_recording_trying_primary_hint,
+                    )
+                },
+            )
+        } else {
+            whisperKeyboard.setTranscribingHint(
+                when (hint) {
+                    ActiveUploadHint.Uploading -> null
+                    ActiveUploadHint.CheckingEndpoint -> getString(R.string.testing_connection)
+                    is ActiveUploadHint.Retrying -> getString(
+                        R.string.keyboard_retrying_hint,
+                        hint.attempt,
+                        hint.maxAttempts,
+                    )
+                    is ActiveUploadHint.TryingAlternative -> getString(
+                        if (hint.tryingFallback) R.string.keyboard_trying_fallback_hint
+                        else R.string.keyboard_trying_primary_hint,
+                    )
+                },
+            )
+        }
+    }
+
+    private fun ownsRun(session: EditorSession, runId: Long): Boolean =
+        isCurrentDictationTarget(session) && requestGeneration == runId && session.state.transcribing
+
+    private fun ownsChunk(session: EditorSession, runId: Long, chunk: DictationChunk): Boolean =
+        ownsRun(session, runId) && session.chunks.peek() === chunk
 
     private fun onCancelTranscription() {
         activeSession?.state?.userInteracted = true
@@ -628,18 +869,20 @@ class WhisperInputService : InputMethodService() {
         activeSession?.apply {
             recordingFile?.delete()
             recordingFile = null
-            audio = null
+            chunks.clear()
+            continuationStopError = null
+            activeUploadHint = null
             state.suffix = ""
             state.transcribing = false
             state.dictationActive = false
+            state.committedChunksInDictation = 0
         }
     }
 
     private fun shouldShowRetry(): Boolean {
         val session = activeSession ?: return false
-        val audio = session.audio ?: return false
         return isCurrentDictationTarget(session) && !session.state.transcribing &&
-            recorderManager?.isRecording == false && audio.isNotEmpty()
+            recorderManager?.isRecording == false && session.chunks.hasRetainedAudio
     }
 
     private fun onDeleteText() {
