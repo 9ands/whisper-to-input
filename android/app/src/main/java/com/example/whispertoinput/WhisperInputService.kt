@@ -741,10 +741,13 @@ class WhisperInputService : InputMethodService() {
             if (!ownsChunk(session, runId, chunk)) return
             val spacing = session.spacing?.await() ?: return
             if (!ownsChunk(session, runId, chunk)) return
-            val insertion = withContext(Dispatchers.IO) { spacing.format(outcome.text) }
+            val insertion = withContext(Dispatchers.IO) {
+                val text = if (selected.removeUms) removeFillers(outcome.text) else outcome.text
+                spacing.format(text)
+            }
             if (!ownsChunk(session, runId, chunk)) return
-            val committed = EditorOperations.commitTranscription(session.connection, insertion)
-            if (!committed) {
+            // A filler-only chunk is complete. Committing empty text could delete a selection.
+            if (insertion.isNotBlank() && !EditorOperations.commitTranscription(session.connection, insertion)) {
                 handleChunkFailure(session, "No text was inserted. Please retry or record again.")
                 return
             }

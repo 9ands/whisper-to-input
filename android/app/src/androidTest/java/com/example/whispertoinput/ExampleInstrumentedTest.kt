@@ -910,6 +910,7 @@ class ExampleInstrumentedTest {
         R.id.field_api_key,
         R.id.switch_auto_record,
         R.id.switch_auto_switch,
+        R.id.switch_remove_ums,
         R.id.switch_shift_enter,
         R.id.switch_punctuation_keys,
         R.id.switch_allow_insecure,
@@ -948,6 +949,7 @@ class ExampleInstrumentedTest {
                         assertTrue("Expected control $id to be enabled", activity.findViewById<View>(id).isEnabled)
                     }
                     assertEquals("", activity.findViewById<EditText>(R.id.field_endpoint).text.toString())
+                    assertFalse(activity.findViewById<MaterialSwitch>(R.id.switch_remove_ums).isChecked)
                     assertTrue(activity.findViewById<MaterialSwitch>(R.id.switch_punctuation_keys).isChecked)
                     assertFalse(activity.findViewById<MaterialSwitch>(R.id.switch_shift_enter).isChecked)
                     assertNull(activity.findViewById<TextInputLayout>(R.id.input_endpoint).error)
@@ -1198,6 +1200,7 @@ class ExampleInstrumentedTest {
                         assertTrue("Control $id must be enabled after Re-enter", activity.findViewById<View>(id).isEnabled)
                     }
                     assertEquals("", activity.findViewById<EditText>(R.id.field_endpoint).text.toString())
+                    assertFalse(activity.findViewById<MaterialSwitch>(R.id.switch_remove_ums).isChecked)
                     assertTrue(activity.findViewById<MaterialSwitch>(R.id.switch_punctuation_keys).isChecked)
                     assertFalse(activity.findViewById<MaterialSwitch>(R.id.switch_shift_enter).isChecked)
                     assertTrue(activity.findViewById<MaterialButton>(R.id.btn_settings_apply).isEnabled)

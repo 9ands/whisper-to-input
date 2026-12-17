@@ -137,6 +137,7 @@ class SettingsRepositoryTest {
         assertFalse(settings.autoSwitch)
         assertFalse(settings.showShiftEnter)
         assertTrue(settings.showPunctuationKeys)
+        assertFalse(settings.removeUms)
     }
 
     @Test fun migrationEncryptsLegacyCredentialThenRemovesPlaintext() = runBlocking {
@@ -278,18 +279,19 @@ class SettingsRepositoryTest {
         val repository = SettingsRepository(store, credentials)
         val settings = AppSettings(endpoint = "https://example.test/transcribe", model = "custom-model",
             language = "fr", apiKey = "unit-test-token", autoRecord = true, autoSwitch = true,
-            showShiftEnter = true, showPunctuationKeys = false, allowInsecure = false)
+            removeUms = true, showShiftEnter = true, showPunctuationKeys = false, allowInsecure = false)
         repository.save(settings)
         assertEquals(settings, SettingsRepository(store, credentials).load())
         assertNull(store.state.value[API_KEY])
         assertFalse(store.state.value.asMap().values.contains("unit-test-token"))
-        repository.save(settings.copy(apiKey = "", language = "", fallbackLanguage = "", showShiftEnter = false, showPunctuationKeys = true))
+        repository.save(settings.copy(apiKey = "", language = "", fallbackLanguage = "", removeUms = false, showShiftEnter = false, showPunctuationKeys = true))
         val cleared = SettingsRepository(store, credentials).load()
         assertEquals("", cleared.apiKey)
         assertEquals("", cleared.language)
         assertEquals("", cleared.fallbackLanguage)
         assertFalse(cleared.showShiftEnter)
         assertTrue(cleared.showPunctuationKeys)
+        assertFalse(cleared.removeUms)
     }
 
     @Test fun tornSaveRefusesToUseNewKeyWithPreviousEndpoint() = runBlocking {

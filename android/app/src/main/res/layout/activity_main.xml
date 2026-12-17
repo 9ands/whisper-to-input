@@ -250,6 +250,15 @@
                         style="@style/SwitchDescription"
                         android:text="@string/settings_auto_switch_back_desc" />
                     <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switch_remove_ums"
+                        style="@style/SettingsSwitch"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/settings_remove_ums" />
+                    <TextView
+                        android:id="@+id/remove_ums_description"
+                        style="@style/SwitchDescription"
+                        android:text="@string/settings_remove_ums_desc" />
+                    <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switch_shift_enter"
                         style="@style/SettingsSwitch"
                         android:layout_marginTop="12dp"

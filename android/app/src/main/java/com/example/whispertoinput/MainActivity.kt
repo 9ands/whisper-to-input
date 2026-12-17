@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var apiKey: TextInputEditText
     private lateinit var autoRecord: MaterialSwitch
     private lateinit var autoSwitch: MaterialSwitch
+    private lateinit var removeUms: MaterialSwitch
     private lateinit var shiftEnter: MaterialSwitch
     private lateinit var punctuationKeys: MaterialSwitch
     private lateinit var allowInsecure: MaterialSwitch
@@ -156,6 +157,7 @@ class MainActivity : AppCompatActivity() {
         }
         autoRecord = findViewById(R.id.switch_auto_record)
         autoSwitch = findViewById(R.id.switch_auto_switch)
+        removeUms = findViewById(R.id.switch_remove_ums)
         shiftEnter = findViewById(R.id.switch_shift_enter)
         punctuationKeys = findViewById(R.id.switch_punctuation_keys)
         allowInsecure = findViewById(R.id.switch_allow_insecure)
@@ -184,7 +186,7 @@ class MainActivity : AppCompatActivity() {
         listOf(endpoint, fallbackEndpoint, fallbackApiKey, fallbackModel, fallbackLanguage, model, language, apiKey).forEach { field ->
             field.doAfterTextChanged { invalidateDiagnostics(); refreshButtons() }
         }
-        listOf(autoRecord, autoSwitch, shiftEnter, punctuationKeys, allowInsecure).forEach { toggle ->
+        listOf(autoRecord, autoSwitch, removeUms, shiftEnter, punctuationKeys, allowInsecure).forEach { toggle ->
             toggle.setOnCheckedChangeListener { _, _ -> invalidateDiagnostics(); refreshButtons() }
         }
         findViewById<MaterialButton>(R.id.btn_permission).setOnClickListener {
@@ -229,6 +231,7 @@ class MainActivity : AppCompatActivity() {
         apiKey = apiKey.text.toString().trim(),
         autoRecord = autoRecord.isChecked,
         autoSwitch = autoSwitch.isChecked,
+        removeUms = removeUms.isChecked,
         showShiftEnter = shiftEnter.isChecked,
         showPunctuationKeys = punctuationKeys.isChecked,
         allowInsecure = allowInsecure.isChecked,
@@ -245,6 +248,7 @@ class MainActivity : AppCompatActivity() {
         apiKey.setText(settings.apiKey)
         autoRecord.isChecked = settings.autoRecord
         autoSwitch.isChecked = settings.autoSwitch
+        removeUms.isChecked = settings.removeUms
         shiftEnter.isChecked = settings.showShiftEnter
         punctuationKeys.isChecked = settings.showPunctuationKeys
         allowInsecure.isChecked = settings.allowInsecure
@@ -349,7 +353,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setBusy(value: Boolean) {
         busy = value
-        listOf(endpoint, fallbackEndpoint, fallbackApiKey, fallbackModel, fallbackLanguage, model, language, apiKey, autoRecord, autoSwitch, shiftEnter, punctuationKeys, allowInsecure)
+        listOf(endpoint, fallbackEndpoint, fallbackApiKey, fallbackModel, fallbackLanguage, model, language, apiKey, autoRecord, autoSwitch, removeUms, shiftEnter, punctuationKeys, allowInsecure)
             .forEach { it.isEnabled = loaded && !busy }
         saveButton.setText(if (value) R.string.settings_working else R.string.settings_btn_apply)
         refreshButtons()

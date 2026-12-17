@@ -29,6 +29,7 @@ val CREDENTIAL_RECOVERY_REQUIRED = booleanPreferencesKey("credential-recovery-re
 val MODEL = stringPreferencesKey("model")
 val AUTO_RECORDING_START = booleanPreferencesKey("is-auto-recording-start")
 val AUTO_SWITCH_BACK = booleanPreferencesKey("auto-switch-back")
+val REMOVE_UMS = booleanPreferencesKey("remove-ums")
 val SHOW_SHIFT_ENTER = booleanPreferencesKey("show-shift-enter")
 val SHOW_PUNCTUATION_KEYS = booleanPreferencesKey("show-punctuation-keys")
 val ALLOW_INSECURE = booleanPreferencesKey("allow-insecure-http")
@@ -88,6 +89,7 @@ class SettingsRepository internal constructor(
                     apiKey = credentials.read(),
                     autoRecord = preferences[AUTO_RECORDING_START] ?: false,
                     autoSwitch = preferences[AUTO_SWITCH_BACK] ?: false,
+                    removeUms = preferences[REMOVE_UMS] ?: false,
                     showShiftEnter = preferences[SHOW_SHIFT_ENTER] ?: false,
                     showPunctuationKeys = preferences[SHOW_PUNCTUATION_KEYS] ?: true,
                     allowInsecure = preferences[ALLOW_INSECURE] ?: false
@@ -128,6 +130,7 @@ class SettingsRepository internal constructor(
                         it[LANGUAGE_CODE] = settings.language
                         it[AUTO_RECORDING_START] = settings.autoRecord
                         it[AUTO_SWITCH_BACK] = settings.autoSwitch
+                        it[REMOVE_UMS] = settings.removeUms
                         it[SHOW_SHIFT_ENTER] = settings.showShiftEnter
                         it[SHOW_PUNCTUATION_KEYS] = settings.showPunctuationKeys
                         it[ALLOW_INSECURE] = settings.allowInsecure

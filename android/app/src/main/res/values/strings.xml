@@ -23,6 +23,8 @@
     <string name="settings_model">Model</string>
     <string name="settings_auto_recording_start">Record when opened</string>
     <string name="settings_auto_recording_start_desc">Start listening when you switch to this keyboard. Off by default.</string>
+    <string name="settings_remove_ums">Remove ums</string>
+    <string name="settings_remove_ums_desc">Remove “um”, “uh” and “mm” before inserting dictated text.</string>
     <string name="settings_auto_switch_back">Return to previous keyboard</string>
     <string name="settings_auto_switch_back_desc">Automatically switch back to the previous keyboard after transcription.</string>
     <string name="desc_space_bar">Space Bar</string>

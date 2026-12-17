@@ -14,7 +14,8 @@ data class AppSettings(
     val fallbackEndpoint: String = "",
     val fallbackApiKey: String = "",
     val fallbackModel: String = model,
-    val fallbackLanguage: String = language
+    val fallbackLanguage: String = language,
+    val removeUms: Boolean = false
 ) {
     internal fun fallbackSettingsOrNull(): AppSettings? =
         takeIf { fallbackEndpoint.isNotBlank() }?.copy(
