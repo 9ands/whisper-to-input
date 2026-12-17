@@ -5,6 +5,12 @@ import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
 
 internal object EditorOperations {
+    fun cursorEdges(connection: InputConnection): CursorEdges? {
+        val before = connection.getTextBeforeCursor(1, 0) ?: return null
+        val after = connection.getTextAfterCursor(1, 0) ?: return null
+        return CursorEdges(before.lastOrNull(), after.firstOrNull())
+    }
+
     fun commitTranscription(connection: InputConnection, text: String): Boolean =
         text.isNotBlank() && runCatching { connection.commitText(text, 1) }.getOrDefault(false)
 

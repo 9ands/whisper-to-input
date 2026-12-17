@@ -35,9 +35,11 @@ import com.example.whispertoinput.keyboard.WhisperKeyboard.EndpointStatus
 import com.example.whispertoinput.recorder.RecorderManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -115,6 +117,7 @@ class WhisperInputService : InputMethodService() {
     ) {
         val state = DictationSessionState(initialUserInteracted)
         val chunks = DictationChunkQueue()
+        var spacing: Deferred<TranscriptionSpacing>? = null
         var recordingFile: File? = null
         var continuationStopError: String? = null
         var activeUploadHint: ActiveUploadHint? = null
@@ -264,6 +267,11 @@ class WhisperInputService : InputMethodService() {
             syncKeyboardKeyPreferences(session)
             return
         }
+        if (!isCurrentDictationTarget(session)) return
+        // Editor reads can block. Probe alongside endpoint discovery, once per session.
+        session.spacing = serviceScope.async(Dispatchers.IO) {
+            TranscriptionSpacing { EditorOperations.cursorEdges(connection) }
+        }
         checkEndpointsOnce(session)
     }
 
@@ -388,6 +396,7 @@ class WhisperInputService : InputMethodService() {
         networkRefreshJob = null
         whisperTranscriber.stop()
         recorderManager?.cancel()
+        previous?.spacing?.cancel()
         previous?.recordingFile?.delete()
         previous?.recordingFile = null
         previous?.chunks?.clear()
@@ -730,7 +739,11 @@ class WhisperInputService : InputMethodService() {
             }
 
             if (!ownsChunk(session, runId, chunk)) return
-            val committed = EditorOperations.commitTranscription(session.connection, outcome.text)
+            val spacing = session.spacing?.await() ?: return
+            if (!ownsChunk(session, runId, chunk)) return
+            val insertion = withContext(Dispatchers.IO) { spacing.format(outcome.text) }
+            if (!ownsChunk(session, runId, chunk)) return
+            val committed = EditorOperations.commitTranscription(session.connection, insertion)
             if (!committed) {
                 handleChunkFailure(session, "No text was inserted. Please retry or record again.")
                 return

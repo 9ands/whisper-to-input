@@ -17,7 +17,7 @@ Requires **Android 7.0 or newer**, microphone permission, and a reachable OpenAI
 - **Keep a fallback ready.** Main and fallback servers have independent models, languages, and credentials. Availability checks prefer the main server and switch back when it recovers.
 - **See what is happening.** Light and dark themes show connection status, listening, transcription, and retry controls.
 - **Edit without switching.** Space, repeat-delete, Enter, and an optional Shift+Enter key sit alongside the microphone.
-- **Automatic spacing.** Dictation adds a space unless the text ends with sentence-ending punctuation such as a full stop, question mark, or exclamation mark.
+- **Automatic spacing.** Dictation adds spaces where the inserted text would run into neighbouring words. If the editor cannot provide cursor context, every transcription ends with a space, even after punctuation.
 - **Tune the handoff.** Optionally record when the voice keyboard opens or return to the previous keyboard after transcription.
 
 ## Screenshots
@@ -111,6 +111,8 @@ When you tap Stop, the app uploads to the selected endpoint, retrying up to thre
 ## Privacy and recording lifecycle
 
 Audio goes to the endpoint you configure, whose own storage and privacy policies apply. Recording begins when you tap the microphone, or when the keyboard opens if you explicitly enable **Record when opened**; that option is off by default. Endpoint checks send no audio.
+
+For automatic spacing, the keyboard requests one character on each side of the cursor when a permitted editor session opens and again before insertion. These characters are used locally, never stored or sent to the server. If a read fails, the keyboard stops requesting context until the next session.
 
 API keys are encrypted at rest using Android Keystore. Settings are protected by `FLAG_SECURE`, app backup is disabled, and HTTP redirects are refused. Dictation is disabled for password fields and fields that request no personalized learning; protection depends on the receiving app marking its fields correctly.
 

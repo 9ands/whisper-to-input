@@ -35,6 +35,17 @@ class EditorOperationsInstrumentedTest {
         assertTrue(events.all { it.keyCode == KeyEvent.KEYCODE_ENTER && it.isShiftPressed })
     }
 
+    @Test fun spacingUsesCurrentSelectionEdgesAfterOpeningAnEmptyEditor() = onMain { view ->
+        val connection = BaseInputConnection(view, true)
+        val editable = requireNotNull(connection.editable)
+        Selection.setSelection(editable, 0)
+        val spacing = TranscriptionSpacing { EditorOperations.cursorEdges(connection) }
+        editable.append("Iwrongagree")
+        Selection.setSelection(editable, 1, 6)
+        assertTrue(EditorOperations.commitTranscription(connection, spacing.format("completely")))
+        assertEquals("I completely agree", editable.toString())
+    }
+
     @Test fun commitTranscriptionHandlesRejectionExceptionAndBlankSpeech() = onMain { view ->
         var accepted = false
         val committedTexts = mutableListOf<String>()
